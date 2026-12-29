@@ -79,6 +79,16 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   StreamChunker.h
   KeyboardLayoutManager.cpp
   KeyboardLayoutManager.h
+  filetransfer/FileChannel.cpp
+  filetransfer/FileChannel.h
+  filetransfer/FileIO.cpp
+  filetransfer/FileIO.h
+  filetransfer/FileManifest.cpp
+  filetransfer/FileManifest.h
+  filetransfer/FileWorker.cpp
+  filetransfer/FileWorker.h
+  filetransfer/ScopedUserIdentity.cpp
+  filetransfer/ScopedUserIdentity.h
   ipc/IpcServer.cpp
   ipc/IpcServer.h
   ipc/DaemonIpcServer.cpp

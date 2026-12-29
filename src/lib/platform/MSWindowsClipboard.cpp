@@ -14,6 +14,10 @@
 #include "platform/MSWindowsClipboardHTMLConverter.h"
 #include "platform/MSWindowsClipboardUTF16Converter.h"
 
+#include <QString>
+
+#include <shellapi.h>
+
 //
 // MSWindowsClipboard
 //
@@ -154,6 +158,11 @@ IClipboard::Time MSWindowsClipboard::getTime() const
 
 bool MSWindowsClipboard::has(Format format) const
 {
+  // the text that comes with a file is its path, which means nothing on another computer
+  if (format == Format::Text && IsClipboardFormatAvailable(CF_HDROP)) {
+    return false;
+  }
+
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IMSWindowsClipboardConverter *converter = *index;
     if (converter->getFormat() == format) {
@@ -163,6 +172,29 @@ bool MSWindowsClipboard::has(Format format) const
     }
   }
   return false;
+}
+
+std::vector<std::string> MSWindowsClipboard::getFiles() const
+{
+  if (isOwnedByDeskflow() || !IsClipboardFormatAvailable(CF_HDROP) || has(Format::Bitmap)) {
+    return {};
+  }
+
+  const auto drop = static_cast<HDROP>(GetClipboardData(CF_HDROP));
+  if (drop == nullptr) {
+    return {};
+  }
+
+  std::vector<std::string> files;
+  const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+  for (UINT i = 0; i < count; ++i) {
+    std::wstring path(DragQueryFileW(drop, i, nullptr, 0), L'\0');
+    if (path.empty() || DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size()) + 1) == 0) {
+      return {};
+    }
+    files.push_back(QString::fromStdWString(path).toStdString());
+  }
+  return files;
 }
 
 std::string MSWindowsClipboard::get(Format format) const

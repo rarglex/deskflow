@@ -214,9 +214,39 @@ void Computer::grabClipboard(ClipboardID id)
   m_computer->setClipboard(id, nullptr);
 }
 
+bool Computer::setClipboardFiles(const std::vector<std::string> &paths)
+{
+  return m_computer->setClipboardFiles(paths);
+}
+
+std::vector<std::string> Computer::getClipboardFiles() const
+{
+  return m_computer->getClipboardFiles();
+}
+
+uint64_t Computer::getClipboardVersion() const
+{
+  return m_computer->getClipboardVersion();
+}
+
+bool Computer::canPasteFiles() const
+{
+  return m_computer->canPasteFiles();
+}
+
 void Computer::screensaver(bool) const
 {
   // do nothing
+}
+
+void Computer::lockSession() const
+{
+  m_computer->lockSession();
+}
+
+bool Computer::isFullscreenActive() const
+{
+  return m_computer->isFullscreenActive();
 }
 
 void Computer::keyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang)

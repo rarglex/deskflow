@@ -43,5 +43,12 @@ elseif(UNIX)
       SOURCE XWindowsClipboardTests.cpp
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
     )
+    create_test(
+      NAME XWindowsClipboardFilesTests
+      DEPENDS platform
+      LIBS base arch
+      SOURCE XWindowsClipboardFilesTests.cpp
+      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+    )
   endif()
 endif()

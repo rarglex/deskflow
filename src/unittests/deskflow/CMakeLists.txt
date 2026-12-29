@@ -22,6 +22,22 @@ create_test(
 )
 
 create_test(
+  NAME FileChannelTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileChannelTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileManifestTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileManifestTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME IKeyStateTests
   DEPENDS app
   LIBS arch base ${extra_libs}

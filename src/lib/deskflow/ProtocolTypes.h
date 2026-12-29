@@ -413,7 +413,8 @@ extern const char *const kMsgCClipboard;
  * **Direction**: Primary → Secondary
  * **Format**: `"CSEC%1i"`
  * **Parameters**:
- * - `$1`: Screensaver state (1 byte): 1 = started, 0 = stopped
+ * - `$1`: Screensaver state (1 byte): 1 = started, 0 = stopped,
+ *   2 = lock the user session (clients without support read it as 1)
  * **Examples**:
  *
  * Screensaver started
@@ -433,6 +434,22 @@ extern const char *const kMsgCClipboard;
  * @since Protocol version 1.0
  */
 extern const char *const kMsgCScreenSaver;
+
+/**
+ * @brief Fullscreen state change
+ *
+ * **Message Code**: `"CLFS"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"CLFS%1i"`
+ * **Parameters**:
+ * - `$1`: 1 = the window under the cursor is fullscreen, 0 = it is not
+ *
+ * Only sent after the server has announced the `FSNS` option with a non-zero
+ * value in kMsgDSetOptions, so servers without support never receive it.
+ *
+ * @see kMsgDSetOptions
+ */
+extern const char *const kMsgCFullscreen;
 
 /**
  * @brief Reset options command
@@ -1063,6 +1080,38 @@ extern const char *const kMsgDSetOptions;
  * @deprecated File drag and drop is no longer implemented.
  */
 extern const char *const kMsgDFileTransfer;
+
+/**
+ * @brief Request to open a connection for files
+ *
+ * **Message Code**: `"DFCP"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"DFCP"`
+ *
+ * Only sent after the server has announced the `FXFR` option with a non-zero
+ * value in kMsgDSetOptions, so servers without support never receive it.
+ *
+ * @see kMsgDFileToken
+ */
+extern const char *const kMsgDFileRequest;
+
+/**
+ * @brief Permission to open a connection for files
+ *
+ * **Message Code**: `"DFTK"`
+ * **Direction**: Primary → Secondary
+ * **Format**: `"DFTK%s"`
+ * **Parameters**:
+ * - `$1`: Token that can be used once
+ *
+ * The client connects again to the same port. It replies to kMsgHello with
+ * `DFFiles` in place of the protocol name, and the token in place of the
+ * computer name. From then on that connection only carries files, as described
+ * in deskflow::filetransfer::FileChannel.
+ *
+ * @see kMsgDFileRequest
+ */
+extern const char *const kMsgDFileToken;
 
 /**
  * @brief Drag and drop information

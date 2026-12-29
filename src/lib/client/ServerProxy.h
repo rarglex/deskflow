@@ -48,6 +48,8 @@ public:
   //@{
 
   void onInfoChanged();
+  void onFullscreenChanged(bool fullscreen);
+  void requestFileToken();
   bool onGrabClipboard(ClipboardID);
   void onClipboardChanged(ClipboardID, const IClipboard *);
 
@@ -103,6 +105,7 @@ private:
   void mouseRelativeMove();
   void mouseWheel();
   void screensaver();
+  void openFileConnection();
   void resetOptions();
   void setOptions();
   void queryInfo();

@@ -1096,6 +1096,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <source>Enable lock to computer at startup</source>
         <translation type="unfinished">Activar el bloqueo del ordenador al iniciar</translation>
     </message>
+    <message>
+        <source>Lock all computers together</source>
+        <translation>Bloquear todos los equipos a la vez</translation>
+    </message>
+    <message>
+        <source>Don&apos;t switch computers from a fullscreen window</source>
+        <translation>No cambiar de equipo desde una ventana a pantalla completa</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>

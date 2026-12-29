@@ -11,6 +11,7 @@
 #include "deskflow/IClipboard.h"
 
 #include <mutex>
+#include <string>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
@@ -44,6 +45,13 @@ public:
 
   //! Test if clipboard is owned by deskflow
   static bool isOwnedByDeskflow();
+
+  //! Get the paths of the files on the clipboard, in UTF-8
+  /*!
+  Must be called between a successful open() and close().  Empty if
+  something else was copied, like an image that is also offered as a file.
+  */
+  std::vector<std::string> getFiles() const;
 
   // IClipboard overrides
   bool empty() override;

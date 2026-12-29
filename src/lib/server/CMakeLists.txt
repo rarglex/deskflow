@@ -38,6 +38,8 @@ add_library(server STATIC
   PrimaryClient.h
   Server.cpp
   Server.h
+  ServerFileTransfer.cpp
+  ServerFileTransfer.h
 )
 
 target_link_libraries(server PUBLIC common)

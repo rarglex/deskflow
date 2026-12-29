@@ -25,6 +25,11 @@ public:
    */
   void enableSleep() const;
 
+  /**
+   * @brief Ask the desktop environment to lock the session
+   */
+  void lockSession() const;
+
   XDGPowerManager(const XDGPowerManager &) = delete;
   XDGPowerManager &operator=(const XDGPowerManager &) = delete;
 

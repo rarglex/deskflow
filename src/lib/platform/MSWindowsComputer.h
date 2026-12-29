@@ -112,10 +112,14 @@ public:
   bool canLeave() override;
   void leave() override;
   bool setClipboard(ClipboardID, const IClipboard *) override;
+  std::vector<std::string> getClipboardFiles() const override;
+  uint64_t getClipboardVersion() const override;
   void checkClipboards() override;
   void openScreensaver(bool notify) override;
   void closeScreensaver() override;
   void screensaver(bool activate) override;
+  void lockSession() override;
+  bool isFullscreenActive() const override;
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   void setSequenceNumber(uint32_t) override;

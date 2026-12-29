@@ -49,6 +49,7 @@ public:
   struct Core
   {
     inline static const auto CoreMode = QStringLiteral("core/coreMode");
+    inline static const auto FileClipboard = QStringLiteral("core/fileClipboard");
     inline static const auto Interface = QStringLiteral("core/interface");
     inline static const auto LastVersion = QStringLiteral("core/lastVersion");
     inline static const auto Port = QStringLiteral("core/port");
@@ -114,6 +115,8 @@ public:
     inline static const auto GridHeight = QStringLiteral("server/gridHeight");
     inline static const auto GridWidth = QStringLiteral("server/gridWidth");
     inline static const auto Heartbeat = QStringLiteral("server/heartbeat");
+    inline static const auto LockAllComputers = QStringLiteral("server/lockAllComputers");
+    inline static const auto NoSwitchOnFullscreen = QStringLiteral("server/noSwitchOnFullscreen");
     inline static const auto Protocol = QStringLiteral("server/protocol");
     inline static const auto RelativeMouseMoves = QStringLiteral("server/relativeMouseMoves");
     inline static const auto SwitchDelay = QStringLiteral("server/switchDelay");
@@ -281,6 +284,7 @@ private:
     , Client::YScrollScale
     , Client::XScrollScale
     , Core::CoreMode
+    , Core::FileClipboard
     , Core::Interface
     , Core::LastVersion
     , Core::Port
@@ -330,6 +334,8 @@ private:
     , Server::GridHeight
     , Server::GridWidth
     , Server::Heartbeat
+    , Server::LockAllComputers
+    , Server::NoSwitchOnFullscreen
     , Server::Protocol
     , Server::RelativeMouseMoves
     , Server::SwitchDelay
@@ -368,6 +374,7 @@ private:
   // When checking the default values this list contains the ones that default to true.
   inline static const QStringList m_defaultTrueValues = {
       Core::UseHooks
+    , Core::FileClipboard
     , Gui::CloseToTray
     , Gui::CloseReminder
     , Gui::LogExpanded
@@ -375,6 +382,8 @@ private:
     , Security::TlsEnabled
     , Security::CheckPeers
     , Server::EnableClipboard
+    , Server::LockAllComputers
+    , Server::NoSwitchOnFullscreen
     , Server::Win32KeepForeground
   };
 

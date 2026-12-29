@@ -190,6 +190,9 @@ enum class EventTypes : uint32_t
   /// This event is sent when screensaver is deactivated.
   PrimaryScreenSaverDeactivated,
 
+  /// This event is sent when the user session of the primary computer is locked.
+  PrimarySessionLocked,
+
   /// This event is sent when hotkey is down. Event data is a pointer to HotKeyInfo.
   PrimaryComputerHotkeyDown,
 
@@ -232,6 +235,9 @@ enum class EventTypes : uint32_t
 
   /// This event is sent whenever a clipboard chunk is transferred.
   ClipboardSending,
+
+  /// This event is sent when the file transfer worker has something to run in the event loop.
+  FileTransferTask,
 
   /// Start libei
   EIConnected,

@@ -13,6 +13,10 @@
 
 #include <QtEndian>
 
+#include <ShlObj.h>
+
+#include <cstring>
+
 void MSWindowsClipboardTests::initTestCase()
 {
   m_log.setFilter(LogLevel::Level::Verbose);
@@ -196,6 +200,37 @@ void MSWindowsClipboardTests::preservesHealthyMacV5Bitmap()
   QCOMPARE(std::string(result, GlobalSize(handle)), dib);
   GlobalUnlock(handle);
   GlobalFree(handle);
+}
+
+void MSWindowsClipboardTests::getFiles()
+{
+  const std::wstring paths = std::wstring(L"C:\\a\u00f1o \u00f1and\u00fa.txt") + L'\0' + L"C:\\b.txt" + L'\0' + L'\0';
+  const auto size = sizeof(DROPFILES) + paths.size() * sizeof(wchar_t);
+  HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
+  QVERIFY(data != nullptr);
+  auto *drop = static_cast<DROPFILES *>(GlobalLock(data));
+  drop->pFiles = sizeof(DROPFILES);
+  drop->fWide = TRUE;
+  memcpy(drop + 1, paths.data(), paths.size() * sizeof(wchar_t));
+  GlobalUnlock(data);
+
+  MSWindowsClipboard clipboard(NULL);
+  QVERIFY(clipboard.open(0));
+  QVERIFY(clipboard.emptyUnowned());
+  clipboard.add(IClipboard::Format::Text, "C:\\b.txt");
+  QVERIFY(clipboard.has(IClipboard::Format::Text));
+  QVERIFY(clipboard.getFiles().empty());
+
+  QVERIFY(SetClipboardData(CF_HDROP, data) != nullptr);
+  const std::vector<std::string> expected = {
+      "C:\\a\xc3\xb1o \xc3\xb1"
+      "and\xc3\xba.txt",
+      "C:\\b.txt"
+  };
+  QVERIFY(clipboard.getFiles() == expected);
+
+  // the path is of no use on the other computer
+  QVERIFY(!clipboard.has(IClipboard::Format::Text));
 }
 
 QTEST_MAIN(MSWindowsClipboardTests)

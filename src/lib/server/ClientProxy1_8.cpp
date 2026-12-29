@@ -7,8 +7,11 @@
 #include "base/Log.h"
 #include "deskflow/KeyboardLayoutManager.h"
 #include "deskflow/ProtocolUtil.h"
+#include "server/Server.h"
 
 #include "ClientProxy1_8.h"
+
+#include <cstring>
 
 ClientProxy1_8::ClientProxy1_8(
     const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events
@@ -48,4 +51,14 @@ void ClientProxy1_8::keyRepeat(
       count, button, language.c_str()
   );
   ProtocolUtil::writef(getStream(), kMsgDKeyRepeat, key, mask, count, button, &language);
+}
+
+bool ClientProxy1_8::parseMessage(const uint8_t *code)
+{
+  if (memcmp(code, kMsgDFileRequest, 4) == 0) {
+    LOG_DEBUG("client \"%s\" wants to receive files", getName().c_str());
+    m_server->requestFileToken(this);
+    return true;
+  }
+  return ClientProxy1_7::parseMessage(code);
 }

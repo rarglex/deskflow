@@ -58,6 +58,8 @@ protected:
   void toggleDefaultLockToComputerState(bool state);
   void toggleLockToComputer(bool disabled);
   void toggleWin32Foreground(bool enabled);
+  void toggleLockAllComputers(bool enabled);
+  void toggleNoSwitchOnFullscreen(bool enabled);
 
   void toggleClipboard(bool enabled);
   void setClipboardLimit(int limit);
@@ -116,6 +118,8 @@ private:
   bool m_win32keepForeground;
   bool m_disableLockToComputer;
   bool m_defaultLockToComputerState;
+  bool m_lockAllComputers;
+  bool m_noSwitchOnFullscreen;
   QString m_originalServerConfigUsesExternalFile;
   ServerConfig m_serverConfig;
   ComputerSetupModel m_computerSetupModel;

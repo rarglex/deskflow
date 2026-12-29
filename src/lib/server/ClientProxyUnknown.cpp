@@ -13,6 +13,7 @@
 #include "deskflow/DeskflowException.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
+#include "deskflow/filetransfer/FileChannel.h"
 #include "io/IStream.h"
 #include "server/ClientProxy1_0.h"
 #include "server/ClientProxy1_1.h"
@@ -24,6 +25,8 @@
 #include "server/ClientProxy1_7.h"
 #include "server/ClientProxy1_8.h"
 #include "server/Server.h"
+
+#include <utility>
 
 //
 // ClientProxyUnknown
@@ -204,8 +207,24 @@ void ClientProxyUnknown::handleData()
     // parse the reply to hello
     int16_t major;
     int16_t minor;
-    if (std::string protocolName; !ProtocolUtil::readf(m_stream, kMsgHelloBack, &protocolName, &major, &minor, &name)) {
+    std::string protocolName;
+    if (!ProtocolUtil::readf(m_stream, kMsgHelloBack, &protocolName, &major, &minor, &name)) {
       throw BadClientException();
+    }
+
+    // not a new client, but one that is already connected and wants to receive files
+    if (protocolName == deskflow::filetransfer::kHelloName) {
+      const auto token = std::exchange(name, "<files>");
+      removeHandlers();
+      if (major != deskflow::filetransfer::kVersion || !m_server->adoptFileStream(token, m_stream)) {
+        throw BadClientException();
+      }
+
+      // there is no proxy, so whoever waits for us only has to delete us
+      m_stream = nullptr;
+      removeTimer();
+      m_events->addEvent(Event(EventTypes::ClientProxyUnknownSuccess, this));
+      return;
     }
 
     // disallow invalid version numbers

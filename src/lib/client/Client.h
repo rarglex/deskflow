@@ -17,6 +17,7 @@
 #include "net/NetworkAddress.h"
 
 #include <climits>
+#include <memory>
 #include <string>
 
 class Event;
@@ -24,6 +25,7 @@ class EventQueueTimer;
 namespace deskflow {
 class Computer;
 }
+class ClientFileTransfer;
 class ServerProxy;
 class IDataSocket;
 class ISocketFactory;
@@ -186,6 +188,8 @@ public:
   void mouseRelativeMove(int32_t xRel, int32_t yRel) override;
   void mouseWheel(int32_t xDelta, int32_t yDelta) override;
   void screensaver(bool activate) override;
+  void lockSession();
+  void openFileConnection(const std::string &token);
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   std::string getName() const override;
@@ -214,6 +218,8 @@ private:
   void handleShapeChanged();
   void handleClipboardGrabbed(const Event &event);
   void handleHello();
+  void setFullscreenWatch(bool enabled);
+  void checkFullscreen();
   void handleSuspend();
   void handleResume();
   void sendClipboardThread(void *);
@@ -239,9 +245,12 @@ private:
   bool m_useSecureNetwork = false;
   bool m_enableClipboard = true;
   bool m_relativeMouseMoves = false;
+  EventQueueTimer *m_fullscreenTimer = nullptr;
+  bool m_fullscreen = false;
   bool m_hasRelativeRestorePosition = false;
   int32_t m_relativeRestoreX = 0;
   int32_t m_relativeRestoreY = 0;
   size_t m_maximumClipboardSize = INT_MAX;
   size_t m_resolvedAddressesCount = 0;
+  std::unique_ptr<ClientFileTransfer> m_fileTransfer;
 };

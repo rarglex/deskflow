@@ -77,6 +77,43 @@ public:
   */
   virtual bool setClipboard(ClipboardID id, const IClipboard *) = 0;
 
+  //! Get the files on the clipboard
+  /*!
+  Returns the absolute paths, in UTF-8, of the files that the user copied.
+  Empty if something else was copied, or on platforms without support.
+  */
+  virtual std::vector<std::string> getClipboardFiles() const
+  {
+    return {};
+  }
+
+  //! Get the version of the clipboard
+  /*!
+  Returns a number that is different after the user copies something.
+  Only has a meaning on platforms with support for getClipboardFiles().
+  */
+  virtual uint64_t getClipboardVersion() const
+  {
+    return 0;
+  }
+
+  //! Put files on the clipboard
+  /*!
+  Replaces the contents of the clipboard with files that the user can
+  paste.  \p paths are absolute and in UTF-8.  Always fails on platforms
+  without support.
+  */
+  virtual bool setClipboardFiles(const std::vector<std::string> &)
+  {
+    return false;
+  }
+
+  //! Returns true if setClipboardFiles() is supported
+  virtual bool canPasteFiles() const
+  {
+    return false;
+  }
+
   //! Check clipboard owner
   /*!
   Check ownership of all clipboards and post grab events for any that
@@ -108,6 +145,26 @@ public:
   forcibly deactivate it.
   */
   virtual void screensaver(bool activate) = 0;
+
+  //! Lock the user session
+  /*!
+  Ask the system to lock the user session.  Does nothing on platforms
+  without support.
+  */
+  virtual void lockSession()
+  {
+    // do nothing
+  }
+
+  //! Test for a fullscreen window
+  /*!
+  Returns true if the focused window is fullscreen and under the cursor.
+  Always false on platforms without support.
+  */
+  virtual bool isFullscreenActive() const
+  {
+    return false;
+  }
 
   //! Notify of options changes
   /*!

@@ -79,6 +79,19 @@ public:
   */
   Atom getSelection() const;
 
+  //! Put files on the clipboard
+  /*!
+  \p paths are absolute and in UTF-8.  Must be called after empty().
+  */
+  void addFiles(const std::vector<std::string> &paths);
+
+  //! Get the paths of the files on the clipboard, in UTF-8
+  /*!
+  Must be called between a successful open() and close().  Empty if
+  something else was copied, or if we own the clipboard.
+  */
+  std::vector<std::string> getFiles() const;
+
   // IClipboard overrides
   bool empty() override;
   void add(Format, const std::string &data) override;
@@ -304,6 +317,10 @@ private:
   bool m_added[static_cast<int>(IClipboard::Format::TotalFormats)];
   std::string m_data[static_cast<int>(IClipboard::Format::TotalFormats)];
 
+  // the added files, in the formats of the targets below
+  std::string m_uriList;
+  std::string m_gnomeFiles;
+
   // conversion request replies
   ReplyMap m_replies;
   ReplyEventMask m_eventMasks;
@@ -324,6 +341,8 @@ private:
   Atom m_atomMotifClipHeader;
   Atom m_atomMotifClipAccess;
   Atom m_atomGDKSelection;
+  Atom m_atomUriList;
+  Atom m_atomGnomeFiles;
 };
 
 //! Clipboard format converter interface

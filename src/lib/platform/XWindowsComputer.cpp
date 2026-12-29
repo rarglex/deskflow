@@ -65,6 +65,33 @@ extern "C"
 
 static int xi_opcode;
 
+namespace {
+
+// Xlib returns 32 bit properties as an array of longs
+std::vector<unsigned long> getLongProperty(Display *display, Window window, const char *name)
+{
+  Atom type;
+  int format;
+  unsigned long count;
+  unsigned long bytesLeft;
+  unsigned char *data = nullptr;
+  const Atom property = XInternAtom(display, name, False);
+  const int result = XGetWindowProperty(
+      display, window, property, 0, 64, False, AnyPropertyType, &type, &format, &count, &bytesLeft, &data
+  );
+  std::vector<unsigned long> values;
+  if (result == Success && format == 32 && data != nullptr) {
+    const auto *longs = reinterpret_cast<const unsigned long *>(data);
+    values.assign(longs, longs + count);
+  }
+  if (data != nullptr) {
+    XFree(data);
+  }
+  return values;
+}
+
+} // namespace
+
 //
 // XWindowsComputer
 //
@@ -363,6 +390,47 @@ bool XWindowsComputer::setClipboard(ClipboardID id, const IClipboard *clipboard)
   }
 }
 
+std::vector<std::string> XWindowsComputer::getClipboardFiles() const
+{
+  const auto *clipboard = m_clipboard[kClipboardClipboard];
+  if (clipboard == nullptr || !clipboard->open(XWindowsUtil::getCurrentTime(m_display, clipboard->getWindow()))) {
+    return {};
+  }
+  const auto files = clipboard->getFiles();
+  clipboard->close();
+  return files;
+}
+
+uint64_t XWindowsComputer::getClipboardVersion() const
+{
+  const auto *clipboard = m_clipboard[kClipboardClipboard];
+  if (clipboard == nullptr || !clipboard->open(XWindowsUtil::getCurrentTime(m_display, clipboard->getWindow()))) {
+    return 0;
+  }
+  const auto version = clipboard->getTime();
+  clipboard->close();
+  return version;
+}
+
+bool XWindowsComputer::setClipboardFiles(const std::vector<std::string> &paths)
+{
+  auto *clipboard = m_clipboard[kClipboardClipboard];
+  if (clipboard == nullptr || !clipboard->open(XWindowsUtil::getCurrentTime(m_display, clipboard->getWindow()))) {
+    return false;
+  }
+  const bool ok = clipboard->empty();
+  if (ok) {
+    clipboard->addFiles(paths);
+  }
+  clipboard->close();
+  return ok;
+}
+
+bool XWindowsComputer::canPasteFiles() const
+{
+  return true;
+}
+
 void XWindowsComputer::checkClipboards()
 {
   // do nothing, we're always up to date
@@ -390,6 +458,44 @@ void XWindowsComputer::screensaver(bool activate)
   } else {
     m_screensaver->deactivate();
   }
+}
+
+void XWindowsComputer::lockSession()
+{
+  m_powerManager.lockSession();
+}
+
+bool XWindowsComputer::isFullscreenActive() const
+{
+  // windows can vanish at any time, so ignore errors
+  XWindowsUtil::ErrorLock lock(m_display);
+
+  const auto active = getLongProperty(m_display, m_root, "_NET_ACTIVE_WINDOW");
+  if (active.empty() || active.front() == None) {
+    return false;
+  }
+  const Window window = active.front();
+
+  const auto states = getLongProperty(m_display, window, "_NET_WM_STATE");
+  const Atom fullscreen = XInternAtom(m_display, "_NET_WM_STATE_FULLSCREEN", False);
+  if (std::find(states.begin(), states.end(), fullscreen) == states.end()) {
+    return false;
+  }
+
+  // with several monitors, only the one with the cursor matters
+  Window root;
+  Window child;
+  int xRoot;
+  int yRoot;
+  int x;
+  int y;
+  unsigned int mask;
+  XWindowAttributes attr;
+  if (!XQueryPointer(m_display, window, &root, &child, &xRoot, &yRoot, &x, &y, &mask) ||
+      !XGetWindowAttributes(m_display, window, &attr)) {
+    return false;
+  }
+  return x >= 0 && y >= 0 && x < attr.width && y < attr.height;
 }
 
 void XWindowsComputer::resetOptions()

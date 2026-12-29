@@ -358,6 +358,20 @@
            </widget>
           </item>
           <item>
+           <widget class="QCheckBox" name="cbLockAllComputers">
+            <property name="text">
+             <string>Lock all computers together</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="cbNoSwitchOnFullscreen">
+            <property name="text">
+             <string>Don't switch computers from a fullscreen window</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="cbRelativeMouseMoves">
             <property name="enabled">
              <bool>true</bool>

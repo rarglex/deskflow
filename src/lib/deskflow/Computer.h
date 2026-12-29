@@ -14,6 +14,7 @@
 #include "deskflow/OptionTypes.h"
 
 #include <string>
+#include <vector>
 
 class IClipboard;
 class IPlatformComputer;
@@ -97,12 +98,30 @@ public:
   */
   void grabClipboard(ClipboardID);
 
+  //! Put files on the clipboard
+  bool setClipboardFiles(const std::vector<std::string> &paths);
+
   //! Activate/deactivate computer saver
   /*!
   Forcibly activates the computer saver if \c activate is true otherwise
   forcibly deactivates it.
   */
   void screensaver(bool activate) const;
+
+  //! Lock the user session
+  void lockSession() const;
+
+  //! Get the paths of the files on the clipboard
+  std::vector<std::string> getClipboardFiles() const;
+
+  //! Get a number that changes when the user copies something
+  uint64_t getClipboardVersion() const;
+
+  //! Returns true if files can be put on the clipboard
+  bool canPasteFiles() const;
+
+  //! Returns true if the focused window is fullscreen and under the cursor
+  bool isFullscreenActive() const;
 
   //! Notify of key press
   /*!

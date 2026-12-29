@@ -90,6 +90,8 @@ void ServerConfigDialog::save()
   Settings::setValue(Settings::Server::SwitchDoubleTap, m_switchDoubleTap);
   Settings::setValue(Settings::Server::RelativeMouseMoves, m_relativeMouseMoves);
   Settings::setValue(Settings::Server::Win32KeepForeground, m_win32keepForeground);
+  Settings::setValue(Settings::Server::LockAllComputers, m_lockAllComputers);
+  Settings::setValue(Settings::Server::NoSwitchOnFullscreen, m_noSwitchOnFullscreen);
   Settings::setValue(Settings::Server::ExternalConfig, ui->groupExternalConfig->isChecked());
   Settings::setValue(Settings::Server::ExternalConfigFile, ui->lineConfigFile->text());
 
@@ -345,6 +347,22 @@ void ServerConfigDialog::toggleWin32Foreground(bool enabled)
   setButtonBoxEnabledButtons();
 }
 
+void ServerConfigDialog::toggleLockAllComputers(bool enabled)
+{
+  if (m_lockAllComputers == enabled)
+    return;
+  m_lockAllComputers = enabled;
+  setButtonBoxEnabledButtons();
+}
+
+void ServerConfigDialog::toggleNoSwitchOnFullscreen(bool enabled)
+{
+  if (m_noSwitchOnFullscreen == enabled)
+    return;
+  m_noSwitchOnFullscreen = enabled;
+  setButtonBoxEnabledButtons();
+}
+
 void ServerConfigDialog::addClient()
 {
   addComputer("", false);
@@ -396,6 +414,8 @@ void ServerConfigDialog::loadFromConfig()
   m_switchDoubleTap = Settings::value(Settings::Server::SwitchDoubleTap).toInt();
   m_defaultLockToComputerState = Settings::value(Settings::Server::DefaultLockToComputerState).toBool();
   m_disableLockToComputer = Settings::value(Settings::Server::DisableLockToComputer).toBool();
+  m_lockAllComputers = Settings::value(Settings::Server::LockAllComputers).toBool();
+  m_noSwitchOnFullscreen = Settings::value(Settings::Server::NoSwitchOnFullscreen).toBool();
   m_enableClipboard = Settings::value(Settings::Server::EnableClipboard).toBool();
   m_clipboardSize = Settings::value(Settings::Server::ClipboardSize).toUInt();
 
@@ -456,6 +476,8 @@ void ServerConfigDialog::refreshControls()
   toggleExternalConfig(ui->groupExternalConfig->isChecked());
   ui->cbDefaultLockToComputerState->setChecked(m_defaultLockToComputerState);
   ui->cbDisableLockToComputer->setChecked(m_disableLockToComputer);
+  ui->cbLockAllComputers->setChecked(m_lockAllComputers);
+  ui->cbNoSwitchOnFullscreen->setChecked(m_noSwitchOnFullscreen);
   ui->cbEnableClipboard->setChecked(m_enableClipboard);
   ui->sbClipboardSizeLimit->setEnabled(m_enableClipboard);
   ui->sbClipboardSizeLimit->setValue(m_clipboardSize);
@@ -512,6 +534,8 @@ void ServerConfigDialog::initConnections() const
       ui->cbDefaultLockToComputerState, &QCheckBox::toggled, this, &ServerConfigDialog::toggleDefaultLockToComputerState
   );
   connect(ui->cbDisableLockToComputer, &QCheckBox::toggled, this, &ServerConfigDialog::toggleLockToComputer);
+  connect(ui->cbLockAllComputers, &QCheckBox::toggled, this, &ServerConfigDialog::toggleLockAllComputers);
+  connect(ui->cbNoSwitchOnFullscreen, &QCheckBox::toggled, this, &ServerConfigDialog::toggleNoSwitchOnFullscreen);
   connect(
       &m_computerSetupModel, &ComputerSetupModel::computersChanged, this,
       &ServerConfigDialog::setButtonBoxEnabledButtons
@@ -524,6 +548,8 @@ void ServerConfigDialog::updateControls() const
   const bool writable = Settings::isWritable();
   ui->cbDefaultLockToComputerState->setEnabled(writable);
   ui->cbDisableLockToComputer->setEnabled(writable);
+  ui->cbLockAllComputers->setEnabled(writable);
+  ui->cbNoSwitchOnFullscreen->setEnabled(writable);
   ui->cbEnableClipboard->setEnabled(writable);
   ui->sbClipboardSizeLimit->setEnabled(writable);
   ui->rbProtocolBarrier->setEnabled(writable);
@@ -552,6 +578,8 @@ void ServerConfigDialog::restoreFromDefaults()
   m_switchDoubleTap = Settings::defaultValue(Settings::Server::SwitchDoubleTap).toInt();
   m_defaultLockToComputerState = Settings::defaultValue(Settings::Server::DefaultLockToComputerState).toBool();
   m_disableLockToComputer = Settings::defaultValue(Settings::Server::DisableLockToComputer).toBool();
+  m_lockAllComputers = Settings::defaultValue(Settings::Server::LockAllComputers).toBool();
+  m_noSwitchOnFullscreen = Settings::defaultValue(Settings::Server::NoSwitchOnFullscreen).toBool();
   m_enableClipboard = Settings::defaultValue(Settings::Server::EnableClipboard).toBool();
   m_clipboardSize = Settings::defaultValue(Settings::Server::ClipboardSize).toUInt();
 
@@ -604,6 +632,8 @@ bool ServerConfigDialog::isGeneralConfigModified() const
          m_relativeMouseMoves != Settings::value(Settings::Server::RelativeMouseMoves).toBool() ||
          m_win32keepForeground != Settings::value(Settings::Server::Win32KeepForeground).toBool() ||
          m_disableLockToComputer != Settings::value(Settings::Server::DisableLockToComputer).toBool() ||
+         m_lockAllComputers != Settings::value(Settings::Server::LockAllComputers).toBool() ||
+         m_noSwitchOnFullscreen != Settings::value(Settings::Server::NoSwitchOnFullscreen).toBool() ||
          m_defaultLockToComputerState != Settings::value(Settings::Server::DefaultLockToComputerState).toBool();
 }
 
@@ -623,6 +653,8 @@ bool ServerConfigDialog::isGeneralConfigDefault() const
          m_relativeMouseMoves == Settings::defaultValue(Settings::Server::RelativeMouseMoves).toBool() &&
          m_win32keepForeground == Settings::defaultValue(Settings::Server::Win32KeepForeground).toBool() &&
          m_disableLockToComputer == Settings::defaultValue(Settings::Server::DisableLockToComputer).toBool() &&
+         m_lockAllComputers == Settings::defaultValue(Settings::Server::LockAllComputers).toBool() &&
+         m_noSwitchOnFullscreen == Settings::defaultValue(Settings::Server::NoSwitchOnFullscreen).toBool() &&
          m_defaultLockToComputerState == Settings::defaultValue(Settings::Server::DefaultLockToComputerState).toBool();
 }
 

@@ -12,6 +12,7 @@
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusReply>
 
 namespace {
@@ -47,6 +48,30 @@ void XDGPowerManager::enableSleep() const
       !sleepInhibitCall(false, XDGPowerManager::InhibitScreenServices::kSessionManager)) {
     LOG_WARN("failed to enable system idle sleep");
   }
+}
+
+void XDGPowerManager::lockSession() const
+{
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  if (!bus.isConnected()) {
+    LOG_WARN("failed to lock the session, no session bus");
+    return;
+  }
+
+  // GNOME and KDE use different names. Don't wait for a reply, GNOME only answers
+  // once the lock animation ends, and never if the session was already locked.
+  bus.send(
+      QDBusMessage::createMethodCall(
+          QStringLiteral("org.gnome.ScreenSaver"), QStringLiteral("/org/gnome/ScreenSaver"),
+          QStringLiteral("org.gnome.ScreenSaver"), QStringLiteral("Lock")
+      )
+  );
+  bus.send(
+      QDBusMessage::createMethodCall(
+          QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("/org/freedesktop/ScreenSaver"),
+          QStringLiteral("org.freedesktop.ScreenSaver"), QStringLiteral("Lock")
+      )
+  );
 }
 
 bool XDGPowerManager::inhibitScreenCall(InhibitScreenServices serviceID, bool state, std::string &error)

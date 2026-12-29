@@ -29,6 +29,7 @@
 #include "platform/MSWindowsScreenSaver.h"
 
 #include <Shlobj.h>
+#include <WtsApi32.h>
 #include <algorithm>
 #include <comutil.h>
 #include <string.h>
@@ -110,6 +111,9 @@ MSWindowsComputer::MSWindowsComputer(bool isPrimary, bool useHooks, IEventQueue 
     updateComputerShape();
     m_class = createWindowClass();
     m_window = createWindow(m_class, kAppNameW);
+    if (!WTSRegisterSessionNotification(m_window, NOTIFY_FOR_THIS_SESSION)) {
+      LOG_WARN("failed to watch for session locks: %d", GetLastError());
+    }
     setupMouseKeys();
     LOG_DEBUG("computer shape: %d,%d %dx%d %s", m_x, m_y, m_w, m_h, m_multimon ? "(multi-monitor)" : "");
     LOG_DEBUG("window is 0x%08x", m_window);
@@ -150,6 +154,7 @@ MSWindowsComputer::~MSWindowsComputer()
   delete m_keyState;
   delete m_desks;
   delete m_screensaver;
+  WTSUnRegisterSessionNotification(m_window);
   destroyWindow(m_window);
   destroyClass(m_class);
 
@@ -393,6 +398,48 @@ void MSWindowsComputer::screensaver(bool activate)
   }
 }
 
+void MSWindowsComputer::lockSession()
+{
+  LOG_INFO("locking the session");
+  if (!LockWorkStation()) {
+    LOG_ERR("failed to lock the session: %d", GetLastError());
+  }
+}
+
+bool MSWindowsComputer::isFullscreenActive() const
+{
+  HWND window = GetForegroundWindow();
+  if (window == nullptr || window == GetDesktopWindow() || window == GetShellWindow()) {
+    return false;
+  }
+
+  // the desktop itself covers the whole monitor
+  wchar_t className[32] = {};
+  GetClassNameW(window, className, ARRAYSIZE(className));
+  if (wcscmp(className, L"WorkerW") == 0 || wcscmp(className, L"Progman") == 0) {
+    return false;
+  }
+
+  // a maximized window covers the whole monitor if the taskbar hides itself
+  if (IsZoomed(window) && (GetWindowLongPtr(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) {
+    return false;
+  }
+
+  // with several monitors, only the one with the cursor matters
+  POINT cursor;
+  RECT rect;
+  if (!GetCursorPos(&cursor) || !GetWindowRect(window, &rect)) {
+    return false;
+  }
+  MONITORINFO monitor = {};
+  monitor.cbSize = sizeof(monitor);
+  if (!GetMonitorInfo(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    return false;
+  }
+  const RECT &area = monitor.rcMonitor;
+  return rect.left <= area.left && rect.top <= area.top && rect.right >= area.right && rect.bottom >= area.bottom;
+}
+
 void MSWindowsComputer::resetOptions()
 {
   m_desks->resetOptions();
@@ -416,6 +463,22 @@ bool MSWindowsComputer::isPrimary() const
 void *MSWindowsComputer::getEventTarget() const
 {
   return const_cast<MSWindowsComputer *>(this);
+}
+
+std::vector<std::string> MSWindowsComputer::getClipboardFiles() const
+{
+  const MSWindowsClipboard clipboard(m_window);
+  if (!clipboard.open(0)) {
+    return {};
+  }
+  const auto files = clipboard.getFiles();
+  clipboard.close();
+  return files;
+}
+
+uint64_t MSWindowsComputer::getClipboardVersion() const
+{
+  return GetClipboardSequenceNumber();
 }
 
 bool MSWindowsComputer::getClipboard(ClipboardID, IClipboard *dst) const
@@ -949,6 +1012,12 @@ bool MSWindowsComputer::onEvent(HWND, UINT msg, WPARAM wParam, LPARAM lParam, LR
 
   case WM_DISPLAYCHANGE:
     return onDisplayChange();
+
+  case WM_WTSSESSION_CHANGE:
+    if (m_isPrimary && wParam == WTS_SESSION_LOCK) {
+      sendEvent(EventTypes::PrimarySessionLocked);
+    }
+    break;
 
   /* On windows 10 we don't receive WM_POWERBROADCAST after sleep.
    We receive only WM_TIMECHANGE hence this message is used to resume.*/

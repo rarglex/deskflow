@@ -179,6 +179,8 @@ bool ClientProxy1_0::parseMessage(const uint8_t *code)
     return recvGrabClipboard();
   } else if (memcmp(code, kMsgDClipboard, 4) == 0) {
     return recvClipboard();
+  } else if (memcmp(code, kMsgCFullscreen, 4) == 0) {
+    return recvFullscreen();
   }
   return false;
 }
@@ -336,6 +338,17 @@ void ClientProxy1_0::screensaver(bool on)
   ProtocolUtil::writef(getStream(), kMsgCScreenSaver, on ? 1 : 0);
 }
 
+void ClientProxy1_0::lockSession()
+{
+  LOG_DEBUG("send lock session to \"%s\"", getName().c_str());
+  ProtocolUtil::writef(getStream(), kMsgCScreenSaver, 2);
+}
+
+bool ClientProxy1_0::isFullscreenActive() const
+{
+  return m_fullscreen;
+}
+
 void ClientProxy1_0::resetOptions()
 {
   LOG_VERBOSE("send reset options to \"%s\"", getName().c_str());
@@ -413,6 +426,17 @@ bool ClientProxy1_0::recvClipboard()
 {
   // deprecated in protocol 1.0
   return false;
+}
+
+bool ClientProxy1_0::recvFullscreen()
+{
+  uint8_t fullscreen;
+  if (!ProtocolUtil::readf(getStream(), kMsgCFullscreen + 4, &fullscreen)) {
+    return false;
+  }
+  m_fullscreen = (fullscreen != 0);
+  LOG_DEBUG("client \"%s\" fullscreen=%d", getName().c_str(), m_fullscreen ? 1 : 0);
+  return true;
 }
 
 bool ClientProxy1_0::recvGrabClipboard()

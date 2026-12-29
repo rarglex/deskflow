@@ -196,6 +196,16 @@ void PrimaryClient::screensaver(bool)
   // ignore
 }
 
+void PrimaryClient::lockSession()
+{
+  m_computer->lockSession();
+}
+
+bool PrimaryClient::isFullscreenActive() const
+{
+  return m_computer->isFullscreenActive();
+}
+
 void PrimaryClient::sendDragInfo(uint32_t fileCount, const char *info, size_t size)
 {
   // ignore

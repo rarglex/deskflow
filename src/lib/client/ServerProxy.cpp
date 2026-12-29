@@ -284,6 +284,10 @@ ServerProxy::ConnectionResult ServerProxy::parseMessage(const uint8_t *code)
     grabClipboard();
   }
 
+  else if (memcmp(code, kMsgDFileToken, 4) == 0) {
+    openFileConnection();
+  }
+
   else if (memcmp(code, kMsgCScreenSaver, 4) == 0) {
     screensaver();
   }
@@ -353,6 +357,18 @@ void ServerProxy::onInfoChanged()
 
   // send info update
   queryInfo();
+}
+
+void ServerProxy::onFullscreenChanged(bool fullscreen)
+{
+  LOG_DEBUG("sending fullscreen=%d", fullscreen ? 1 : 0);
+  ProtocolUtil::writef(m_stream, kMsgCFullscreen, fullscreen ? 1 : 0);
+}
+
+void ServerProxy::requestFileToken()
+{
+  LOG_DEBUG("asking the server for a connection for files");
+  ProtocolUtil::writef(m_stream, kMsgDFileRequest);
 }
 
 bool ServerProxy::onGrabClipboard(ClipboardID id)
@@ -734,7 +750,19 @@ void ServerProxy::screensaver()
   LOG_VERBOSE("recv screen saver on=%d", on);
 
   // forward
-  m_client->screensaver(on != 0);
+  if (on == 2) {
+    m_client->lockSession();
+  } else {
+    m_client->screensaver(on != 0);
+  }
+}
+
+void ServerProxy::openFileConnection()
+{
+  std::string token;
+  if (ProtocolUtil::readf(m_stream, kMsgDFileToken + 4, &token)) {
+    m_client->openFileConnection(token);
+  }
 }
 
 void ServerProxy::resetOptions()

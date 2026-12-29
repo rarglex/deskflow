@@ -17,6 +17,7 @@
 #include "deskflow/OptionTypes.h"
 #include "deskflow/PacketStreamFilter.h"
 #include "deskflow/ProtocolTypes.h"
+#include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "net/TCPSocket.h"
@@ -24,6 +25,7 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
+#include "server/ServerFileTransfer.h"
 
 #ifdef _WIN32
 #include <algorithm>
@@ -46,7 +48,8 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       m_config(&config),
       m_inputFilter(config.getInputFilter()),
       m_computer(computer),
-      m_events(events)
+      m_events(events),
+      m_fileTransfer(std::make_unique<ServerFileTransfer>(events, computer))
 {
   // must have a primary client and it must have a canonical name
   assert(m_primaryClient != nullptr);
@@ -98,6 +101,9 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       EventTypes::PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget(),
       [this](const auto &) { onScreensaver(false); }
   );
+  m_events->addHandler(EventTypes::PrimarySessionLocked, m_primaryClient->getEventTarget(), [this](const auto &) {
+    onSessionLocked();
+  });
   m_events->addHandler(EventTypes::ServerSwitchToComputer, m_inputFilter, [this](const auto &e) {
     handleSwitchToComputerEvent(e);
   });
@@ -164,6 +170,7 @@ Server::~Server()
   m_events->removeHandler(PrimaryComputerWheel, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverActivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget());
+  m_events->removeHandler(PrimarySessionLocked, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerFakeInputBegin, m_inputFilter);
   m_events->removeHandler(PrimaryComputerFakeInputEnd, m_inputFilter);
   m_events->removeHandler(Timer, this);
@@ -501,6 +508,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
         }
         m_active->setClipboard(id, &m_clipboards[id].m_clipboard);
       }
+      sendCopiedFiles();
     }
 
     auto *info = new Server::SwitchToComputerInfo(m_active->getName());
@@ -508,6 +516,33 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
   } else {
     m_active->mouseMove(x, y);
   }
+}
+
+void Server::sendCopiedFiles()
+{
+  if (m_active != m_primaryClient && m_clipboards[kClipboardClipboard].m_clipboardOwner == getName(m_primaryClient)) {
+    if (m_fileTransfer->sendTo(m_active)) {
+      // whatever could be pasted there until now is not what the user copied last.
+      // it is not dirty, or we would clear it again once the files are there.
+      m_active->grabClipboard(kClipboardClipboard);
+      m_active->setClipboardDirty(kClipboardClipboard, false);
+    }
+  }
+}
+
+void Server::requestFileToken(BaseClientProxy *client)
+{
+  if (!m_clientSet.contains(client)) {
+    return;
+  }
+  if (const auto token = m_fileTransfer->createToken(client); !token.empty()) {
+    ProtocolUtil::writef(client->getStream(), kMsgDFileToken, &token);
+  }
+}
+
+bool Server::adoptFileStream(const std::string &token, deskflow::IStream *stream)
+{
+  return m_fileTransfer->adoptStream(token, stream);
 }
 
 void Server::jumpToComputer(BaseClientProxy *newComputer)
@@ -860,6 +895,13 @@ bool Server::isSwitchOkay(
     stopSwitch();
   }
 
+  // ignore if the user is watching something fullscreen
+  if (!preventSwitch && isSwitchBlockedByFullscreen()) {
+    LOG_VERBOSE("fullscreen window, not switching");
+    preventSwitch = true;
+    stopSwitch();
+  }
+
   return !preventSwitch;
 }
 
@@ -1073,6 +1115,11 @@ void Server::sendOptions(BaseClientProxy *client) const
     }
   }
 
+  if (m_enableClipboard && ServerFileTransfer::isAvailable()) {
+    optionsList.push_back(kOptionFileTransfer);
+    optionsList.push_back(1);
+  }
+
   // send the options
   client->resetOptions();
   client->setOptions(optionsList);
@@ -1107,6 +1154,10 @@ void Server::processOptions()
       m_defaultLockToComputerState = (value != 0);
     } else if (id == kOptionDisableLockToComputer) {
       m_disableLockToComputer = (value != 0);
+    } else if (id == kOptionLockAllComputers) {
+      m_lockAllComputers = (value != 0);
+    } else if (id == kOptionNoSwitchOnFullscreen) {
+      m_noSwitchOnFullscreen = (value != 0);
     } else if (id == kOptionClipboardSharing) {
       m_enableClipboard = value;
       if (!m_enableClipboard) {
@@ -1188,6 +1239,9 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   );
   clipboard.m_clipboardOwner = getName(grabber);
   clipboard.m_clipboardSeqNum = info->m_sequenceNumber;
+  if (info->m_id == kClipboardClipboard) {
+    m_fileTransfer->clipboardGrabbed();
+  }
 
   // clear the clipboard data (since it's not known at this point)
   if (clipboard.m_clipboard.open(0)) {
@@ -1210,6 +1264,9 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   if (grabber == m_primaryClient && m_active != m_primaryClient) {
     LOG_DEBUG("clipboard grabbed while active computer was changed, resending clipboard data");
     onClipboardChanged(m_primaryClient, info->m_id, clipboard.m_clipboardSeqNum);
+    if (info->m_id == kClipboardClipboard) {
+      sendCopiedFiles();
+    }
   }
 }
 
@@ -1276,7 +1333,7 @@ void Server::handleWheelEvent(const Event &event)
 void Server::handleSwitchWaitTimeout()
 {
   // ignore if mouse is locked to computer
-  if (isLockedToComputer()) {
+  if (isLockedToComputer() || isSwitchBlockedByFullscreen()) {
     LOG_VERBOSE("locked to computer");
     stopSwitch();
     return;
@@ -1532,6 +1589,37 @@ void Server::onScreensaver(bool activated)
   }
 }
 
+void Server::onSessionLocked()
+{
+  if (!m_lockAllComputers) {
+    return;
+  }
+
+  LOG_INFO("session locked, locking all computers");
+
+  // go back to the primary computer, this also releases the keys held on the client
+  if (m_active != m_primaryClient) {
+    jumpToComputer(m_primaryClient);
+  }
+
+  for (const auto &[name, client] : m_clients) {
+    if (client != m_primaryClient) {
+      client->lockSession();
+    }
+  }
+}
+
+bool Server::isLockShortcut(KeyID id, KeyModifierMask mask) const
+{
+  const KeyModifierMask modifiers = KeyModifierShift | KeyModifierControl | KeyModifierAlt | KeyModifierSuper;
+  return (id == 'l' || id == 'L') && (mask & modifiers) == KeyModifierSuper;
+}
+
+bool Server::isSwitchBlockedByFullscreen() const
+{
+  return m_noSwitchOnFullscreen && m_active->isFullscreenActive();
+}
+
 void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang, const char *computers)
 {
   LOG_VERBOSE("onKeyDown id=%d mask=0x%04x button=0x%04x lang=%s", id, mask, button, lang.c_str());
@@ -1540,6 +1628,12 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
   // relay
   if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
     m_active->keyDown(id, mask, button, lang);
+
+    // the lock shortcut only reached the client, so lock this computer too
+    if (m_lockAllComputers && m_active != m_primaryClient && isLockShortcut(id, mask)) {
+      onSessionLocked();
+      m_primaryClient->lockSession();
+    }
   } else {
     if (!computers && m_keyboardBroadcasting) {
       computers = m_keyboardBroadcastingComputers.c_str();
@@ -1933,6 +2027,8 @@ bool Server::removeClient(BaseClientProxy *client)
   m_events->removeHandler(ComputerShapeChanged, client->getEventTarget());
   m_events->removeHandler(ClipboardGrabbed, client->getEventTarget());
   m_events->removeHandler(ClipboardChanged, client->getEventTarget());
+
+  m_fileTransfer->removeClient(client);
 
   // remove from list
   m_clients.erase(getName(client));

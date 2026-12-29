@@ -11,6 +11,7 @@
 #include "arch/Arch.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "client/ClientFileTransfer.h"
 #include "client/ServerProxy.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
@@ -66,6 +67,15 @@ Client::Client(
   assert(m_socketFactory != nullptr);
   assert(m_computer != nullptr);
 
+  auto createSocket = [this] {
+    IDataSocket *socket =
+        m_socketFactory->create(ARCH->getAddrFamily(m_serverAddress.getAddress()), SecurityLevel::PeerAuth);
+    bindNetworkInterface(socket);
+    return socket;
+  };
+  auto requestToken = [this] { m_server->requestFileToken(); };
+  m_fileTransfer = std::make_unique<ClientFileTransfer>(m_events, m_computer, createSocket, requestToken);
+
   // register suspend/resume event handlers
   m_events->addHandler(EventTypes::ComputerSuspend, getEventTarget(), [this](const auto &) { handleSuspend(); });
   m_events->addHandler(EventTypes::ComputerResume, getEventTarget(), [this](const auto &) { handleResume(); });
@@ -80,6 +90,7 @@ Client::~Client()
   cleanupComputer();
   cleanupConnecting();
   cleanupConnection();
+  m_fileTransfer.reset();
   delete m_socketFactory;
 }
 
@@ -313,6 +324,46 @@ void Client::screensaver(bool activate)
   m_computer->screensaver(activate);
 }
 
+void Client::lockSession()
+{
+  LOG_INFO("locking the session, requested by the server");
+  m_computer->lockSession();
+}
+
+void Client::openFileConnection(const std::string &token)
+{
+  m_fileTransfer->connect(m_serverAddress, token);
+}
+
+void Client::setFullscreenWatch(bool enabled)
+{
+  if (enabled == (m_fullscreenTimer != nullptr)) {
+    return;
+  }
+
+  // the server assumes there is no fullscreen window until told otherwise
+  if (enabled) {
+    m_fullscreen = false;
+    m_fullscreenTimer = m_events->newTimer(0.5, nullptr);
+    m_events->addHandler(EventTypes::Timer, m_fullscreenTimer, [this](const auto &) { checkFullscreen(); });
+  } else {
+    m_events->removeHandler(EventTypes::Timer, m_fullscreenTimer);
+    m_events->deleteTimer(m_fullscreenTimer);
+    m_fullscreenTimer = nullptr;
+  }
+}
+
+void Client::checkFullscreen()
+{
+  if (!m_active || m_server == nullptr) {
+    return;
+  }
+  if (const bool fullscreen = m_computer->isFullscreenActive(); fullscreen != m_fullscreen) {
+    m_fullscreen = fullscreen;
+    m_server->onFullscreenChanged(fullscreen);
+  }
+}
+
 void Client::resetOptions()
 {
   m_relativeMouseMoves = false;
@@ -327,6 +378,7 @@ void Client::setOptions(const OptionsList &options)
     return;
   }
 
+  bool fileTransfer = false;
   for (auto index = options.begin(); index != options.end(); ++index) {
     const OptionID id = *index;
     if (id == kOptionClipboardSharing) {
@@ -337,10 +389,20 @@ void Client::setOptions(const OptionsList &options)
         }
         m_enableClipboard = *index;
       }
+    } else if (id == kOptionNoSwitchOnFullscreen) {
+      index++;
+      if (index != options.end()) {
+        setFullscreenWatch(*index != 0);
+      }
     } else if (id == kOptionClipboardSharingSize) {
       index++;
       if (index != options.end()) {
         m_maximumClipboardSize = *index;
+      }
+    } else if (id == kOptionFileTransfer) {
+      index++;
+      if (index != options.end()) {
+        fileTransfer = (*index != 0);
       }
     } else if (id == kOptionRelativeMouseMoves) {
       index++;
@@ -357,6 +419,8 @@ void Client::setOptions(const OptionsList &options)
     m_enableClipboard = false;
     LOG_INFO("clipboard sharing is disabled because the server set the maximum clipboard size to 0");
   }
+
+  m_fileTransfer->setServerSupport(fileTransfer && m_enableClipboard);
 
   m_computer->setOptions(options);
 }
@@ -540,6 +604,8 @@ void Client::cleanupConnection()
 void Client::cleanupComputer()
 {
   if (m_server != nullptr) {
+    m_fileTransfer->disconnect();
+    setFullscreenWatch(false);
     if (m_ready) {
       m_computer->disable();
       m_ready = false;
@@ -648,6 +714,11 @@ void Client::handleClipboardGrabbed(const Event &event)
   }
 
   const auto *info = static_cast<const IComputer::ClipboardInfo *>(event.getData());
+
+  // what the user copies here is newer than the file being received
+  if (info->m_id == kClipboardClipboard) {
+    m_fileTransfer->clipboardGrabbed();
+  }
 
   // grab ownership
   m_server->onGrabClipboard(info->m_id);

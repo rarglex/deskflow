@@ -5,6 +5,9 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+// before the X11 headers, because their macros break it
+#include <QUrl>
+
 #include "arch/Arch.h"
 #include "base/Log.h"
 
@@ -51,6 +54,8 @@ XWindowsClipboard::XWindowsClipboard(Display *display, Window window, ClipboardI
   m_atomMotifClipHeader = XInternAtom(m_display, "_MOTIF_CLIP_HEADER", False);
   m_atomMotifClipAccess = XInternAtom(m_display, "_MOTIF_CLIP_LOCK_ACCESS_VALID", False);
   m_atomGDKSelection = XInternAtom(m_display, "GDK_SELECTION", False);
+  m_atomUriList = XInternAtom(m_display, "text/uri-list", False);
+  m_atomGnomeFiles = XInternAtom(m_display, "x-special/gnome-copied-files", False);
 
   // set selection atom based on clipboard id
   if (id == kClipboardClipboard) {
@@ -148,6 +153,12 @@ bool XWindowsClipboard::addSimpleRequest(Window requestor, Atom target, ::Time t
     type = getTargetsData(data, &format);
   } else if (target == m_atomTimestamp) {
     type = getTimestampData(data, &format);
+  } else if (target == m_atomUriList || target == m_atomGnomeFiles) {
+    if (!m_uriList.empty()) {
+      data = target == m_atomUriList ? m_uriList : m_gnomeFiles;
+      type = target;
+      format = 8;
+    }
   } else {
     const IXWindowsClipboardConverter *converter = getConverter(target);
     if (converter != nullptr) {
@@ -280,6 +291,44 @@ void XWindowsClipboard::add(Format format, const std::string &data)
   m_added[formatID] = true;
 
   // FIXME -- set motif clipboard item?
+}
+
+void XWindowsClipboard::addFiles(const std::vector<std::string> &paths)
+{
+  std::scoped_lock lock{m_mutex};
+  assert(m_open);
+  assert(m_owner);
+
+  LOG_DEBUG("add %zu files to clipboard %d", paths.size(), m_id);
+
+  // every application reads the first one, and file managers based on GNOME prefer the second
+  m_uriList.clear();
+  m_gnomeFiles = "copy";
+  for (const auto &path : paths) {
+    const auto uri = QUrl::fromLocalFile(QString::fromStdString(path)).toEncoded().toStdString();
+    m_uriList += uri + "\r\n";
+    m_gnomeFiles += "\n" + uri;
+  }
+}
+
+std::vector<std::string> XWindowsClipboard::getFiles() const
+{
+  std::scoped_lock lock{m_mutex};
+  assert(m_open);
+
+  Atom target = None;
+  std::string data;
+  if (m_owner || m_motif || !icccmGetSelection(m_atomUriList, &target, &data) || target != m_atomUriList) {
+    return {};
+  }
+
+  std::vector<std::string> files;
+  for (const auto &line : QString::fromStdString(data).split(u'\n', Qt::SkipEmptyParts)) {
+    if (const QUrl url(line.trimmed()); url.isLocalFile()) {
+      files.push_back(url.toLocalFile().toStdString());
+    }
+  }
+  return files;
 }
 
 bool XWindowsClipboard::open(Time time) const
@@ -431,6 +480,8 @@ void XWindowsClipboard::doClearCache()
     m_data[index] = "";
     m_added[index] = false;
   }
+  m_uriList.clear();
+  m_gnomeFiles.clear();
 }
 
 void XWindowsClipboard::fillCache() const
@@ -1138,6 +1189,11 @@ Atom XWindowsClipboard::getTargetsData(std::string &data, int *format) const
   XWindowsUtil::appendAtomData(data, m_atomTargets);
   XWindowsUtil::appendAtomData(data, m_atomMultiple);
   XWindowsUtil::appendAtomData(data, m_atomTimestamp);
+
+  if (!m_uriList.empty()) {
+    XWindowsUtil::appendAtomData(data, m_atomUriList);
+    XWindowsUtil::appendAtomData(data, m_atomGnomeFiles);
+  }
 
   // add targets we can convert to
   for (auto index = m_converters.begin(); index != m_converters.end(); ++index) {

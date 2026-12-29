@@ -15,6 +15,8 @@
 #include "server/ClientProxy1_7.h"
 #include "server/ClientProxy1_8.h"
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,9 +64,19 @@ public:
   {
   }
 
-  uint32_t read(void *, uint32_t) override
+  void push(const QByteArray &bytes)
   {
-    return 0;
+    m_input.append(bytes);
+  }
+
+  uint32_t read(void *buffer, uint32_t n) override
+  {
+    const auto count = std::min<qsizetype>(n, m_input.size());
+    if (buffer != nullptr) {
+      std::memcpy(buffer, m_input.constData(), count);
+    }
+    m_input.remove(0, count);
+    return static_cast<uint32_t>(count);
   }
 
   void flush() override
@@ -96,6 +108,14 @@ public:
 
 private:
   QByteArray m_buffer;
+  QByteArray m_input;
+};
+
+class ParsingProxy : public ClientProxy1_8
+{
+public:
+  using ClientProxy1_8::ClientProxy1_8;
+  using ClientProxy1_8::parseMessage;
 };
 
 std::unique_ptr<ClientProxy> makeProxy(int minor, deskflow::IStream *stream, IEventQueue *events)
@@ -220,6 +240,35 @@ void ClientProxyTests::keyUp()
   ProxyUnderTest test(minor);
   test.proxy->keyUp(kKey, kMask, kButton);
   QCOMPARE(test.stream->take(), expected);
+}
+
+// Clients without support for locking read any non-zero value as "screen saver on".
+void ClientProxyTests::lockSession()
+{
+  ProxyUnderTest test(8);
+  test.proxy->lockSession();
+  QCOMPARE(test.stream->take(), "CSEC" + QByteArray::fromHex("02"));
+}
+
+void ClientProxyTests::fullscreenState()
+{
+  MockEventQueue events;
+  auto *stream = new CapturingStream;
+  ParsingProxy proxy("client", stream, reinterpret_cast<Server *>(0x1), &events);
+  const auto *code = reinterpret_cast<const uint8_t *>("CLFS");
+  QVERIFY(!proxy.isFullscreenActive());
+
+  stream->push(QByteArray::fromHex("01"));
+  QVERIFY(proxy.parseMessage(code));
+  QVERIFY(proxy.isFullscreenActive());
+
+  stream->push(QByteArray::fromHex("00"));
+  QVERIFY(proxy.parseMessage(code));
+  QVERIFY(!proxy.isFullscreenActive());
+
+  // a truncated message is rejected and changes nothing
+  QVERIFY(!proxy.parseMessage(code));
+  QVERIFY(!proxy.isFullscreenActive());
 }
 
 QTEST_MAIN(ClientProxyTests)

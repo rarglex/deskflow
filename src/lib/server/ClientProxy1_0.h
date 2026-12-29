@@ -48,6 +48,8 @@ public:
   void mouseRelativeMove(int32_t xRel, int32_t yRel) override;
   void mouseWheel(int32_t xDelta, int32_t yDelta) override;
   void screensaver(bool activate) override;
+  void lockSession() override;
+  bool isFullscreenActive() const override;
   void resetOptions() override;
   void setOptions(const OptionsList &options) override;
   void sendDragInfo(uint32_t fileCount, const char *info, size_t size) override;
@@ -77,6 +79,7 @@ private:
 
   bool recvInfo();
   bool recvGrabClipboard();
+  bool recvFullscreen();
 
 protected:
   struct ClientClipboard
@@ -96,6 +99,7 @@ private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
   ClientInfo m_info;
+  bool m_fullscreen = false;
   double m_heartbeatAlarm;
   EventQueueTimer *m_heartbeatTimer = nullptr;
   MessageParser m_parser = &ClientProxy1_0::parseHandshakeMessage;

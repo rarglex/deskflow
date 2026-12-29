@@ -19,6 +19,7 @@
 
 #include <climits>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -28,10 +29,12 @@ class PrimaryClient;
 class InputFilter;
 namespace deskflow {
 class Computer;
-}
+class IStream;
+} // namespace deskflow
 class IEventQueue;
 class Thread;
 class ClientListener;
+class ServerFileTransfer;
 
 //! Deskflow server
 /*!
@@ -202,6 +205,15 @@ public:
 
   //@}
 
+  //! Handle a client that asks for a connection for files
+  void requestFileToken(BaseClientProxy *client);
+
+  //! Take over a connection for files
+  /*!
+  Takes ownership of \p stream only if it returns true.
+  */
+  bool adoptFileStream(const std::string &token, deskflow::IStream *stream);
+
 private:
   // get canonical name of client
   std::string getName(const BaseClientProxy *) const;
@@ -223,6 +235,9 @@ private:
 
   // change the active m_computer
   void switchComputer(BaseClientProxy *, int32_t x, int32_t y, bool forScreenSaver);
+
+  // send the files copied on the primary computer to the active one
+  void sendCopiedFiles();
 
   // jump to computer
   void jumpToComputer(BaseClientProxy *);
@@ -327,6 +342,9 @@ private:
   // event processing
   void onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum);
   void onScreensaver(bool activated);
+  void onSessionLocked();
+  bool isLockShortcut(KeyID id, KeyModifierMask mask) const;
+  bool isSwitchBlockedByFullscreen() const;
   void onKeyDown(KeyID, KeyModifierMask, KeyButton, const std::string &, const char *computers);
   void onKeyUp(KeyID, KeyModifierMask, KeyButton, const char *computers);
   void onKeyRepeat(KeyID, KeyModifierMask, int32_t, KeyButton, const std::string &);
@@ -467,5 +485,13 @@ private:
 
   bool m_defaultLockToComputerState = false;
   bool m_disableLockToComputer = false;
+
+  // lock every computer when one of them is locked
+  bool m_lockAllComputers = false;
+
+  // don't leave a computer while it shows a fullscreen window
+  bool m_noSwitchOnFullscreen = false;
   bool m_enableClipboard = true;
+
+  std::unique_ptr<ServerFileTransfer> m_fileTransfer;
 };

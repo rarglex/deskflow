@@ -70,6 +70,8 @@ public:
   void mouseRelativeMove(int32_t xRel, int32_t yRel) override = 0;
   void mouseWheel(int32_t xDelta, int32_t yDelta) override = 0;
   void screensaver(bool activate) override = 0;
+  void lockSession() override = 0;
+  bool isFullscreenActive() const override = 0;
   void resetOptions() override = 0;
   void setOptions(const OptionsList &options) override = 0;
   void sendDragInfo(uint32_t fileCount, const char *info, size_t size) override = 0;
