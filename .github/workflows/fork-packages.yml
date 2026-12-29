@@ -1,0 +1,108 @@
+# SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+# SPDX-License-Identifier: MIT
+ 
+# Fork only: builds just the Windows x64 and Flatpak x86_64 packages.
+# The steps mirror continuous-integration.yml, without signing or publishing.
+ 
+name: Fork Packages
+ 
+on:
+  push:
+    branches: ["feature/file-clipboard"]
+  workflow_dispatch:
+ 
+permissions:
+  contents: read
+ 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+ 
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Fancy Checkout
+        uses: sithlord48/fancy-checkout@v2
+ 
+      - name: Setup VC++ environment
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: amd64
+          spectre: true
+ 
+      - name: Install dependencies
+        id: get-deps
+        uses: ./.github/actions/install-dependencies
+        with:
+          qt-version: 6.11.3
+          vcpkg-triplet: x64-windows-release
+ 
+      # Forks may lack the upstream tags, which "git describe" needs. Read-only fetch.
+      - name: Fetch version tag
+        shell: bash
+        run: git fetch --no-tags https://github.com/deskflow/deskflow.git refs/tags/v1.27.0:refs/tags/v1.27.0
+ 
+      - name: Get version
+        uses: ./.github/actions/get-version
+ 
+      - name: Configure
+        run: cmake -Bbuild -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -G Ninja ${{ steps.get-deps.outputs.vcpkg-cmake-config }} -DPACKAGE_VERSION_LABEL="${{ env.DESKFLOW_PACKAGE_VERSION }}"
+ 
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release -j8 --target package
+ 
+      - name: Tests
+        uses: ./.github/actions/run-tests
+        timeout-minutes: 2
+        with:
+          job: windows-2022-x64
+ 
+      - name: Test package
+        uses: ./.github/actions/test-package
+ 
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-deskflow-windows-x64
+          path: ${{ github.workspace }}/build/deskflow[-_]*.*
+          if-no-files-found: error
+ 
+  flatpak-x86_64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      options: --privileged
+    steps:
+      - name: Fancy Checkout
+        uses: sithlord48/fancy-checkout@v2
+ 
+      - run: git config --global protocol.file.allow always
+ 
+      # Forks may lack the upstream tags, which "git describe" needs. Read-only fetch.
+      - name: Fetch version tag
+        shell: bash
+        run: git fetch --no-tags https://github.com/deskflow/deskflow.git refs/tags/v1.27.0:refs/tags/v1.27.0
+ 
+      - name: Get version
+        uses: ./.github/actions/get-version
+ 
+      - name: Build
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: deskflow-${{ env.DESKFLOW_PACKAGE_VERSION }}-linux-x86_64.flatpak
+          manifest-path: deploy/linux/flatpak/org.deskflow.deskflow.yml
+          cache-key: flatpak-builder-x86_64-2.0
+          arch: x86_64
+          upload-artifact: false
+ 
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-deskflow-flatpak-x86_64
+          path: ${{ github.workspace }}/deskflow[-_]*.flatpak
+          if-no-files-found: error
+ 
