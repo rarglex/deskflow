@@ -13,10 +13,7 @@
 #include "platform/MSWindowsClipboardFacade.h"
 #include "platform/MSWindowsClipboardHTMLConverter.h"
 #include "platform/MSWindowsClipboardUTF16Converter.h"
-
-#include <QString>
-
-#include <shellapi.h>
+#include "platform/MSWindowsCopiedFiles.h"
 
 //
 // MSWindowsClipboard
@@ -176,23 +173,17 @@ bool MSWindowsClipboard::has(Format format) const
 
 std::vector<std::string> MSWindowsClipboard::getFiles() const
 {
-  if (isOwnedByDeskflow() || !IsClipboardFormatAvailable(CF_HDROP) || has(Format::Bitmap)) {
+  if (isOwnedByDeskflow() || !IsClipboardFormatAvailable(CF_HDROP)) {
+    return {};
+  }
+  if (has(Format::Bitmap)) {
+    LOG_INFO("not using the copied file, it is offered as an image too");
     return {};
   }
 
-  const auto drop = static_cast<HDROP>(GetClipboardData(CF_HDROP));
-  if (drop == nullptr) {
-    return {};
-  }
-
-  std::vector<std::string> files;
-  const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
-  for (UINT i = 0; i < count; ++i) {
-    std::wstring path(DragQueryFileW(drop, i, nullptr, 0), L'\0');
-    if (path.empty() || DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size()) + 1) == 0) {
-      return {};
-    }
-    files.push_back(QString::fromStdWString(path).toStdString());
+  auto files = deskflow::platform::copiedFilesOnOpenClipboard();
+  if (files.empty()) {
+    LOG_WARN("cannot get the copied files, error=%lu", GetLastError());
   }
   return files;
 }

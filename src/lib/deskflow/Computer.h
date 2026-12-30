@@ -13,6 +13,7 @@
 #include "deskflow/MouseTypes.h"
 #include "deskflow/OptionTypes.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -113,6 +114,9 @@ public:
 
   //! Get the paths of the files on the clipboard
   std::vector<std::string> getClipboardFiles() const;
+
+  //! Get a slower way to read them, see IPlatformComputer
+  std::function<std::vector<std::string>()> getHiddenClipboardFilesReader() const;
 
   //! Get a number that changes when the user copies something
   uint64_t getClipboardVersion() const;

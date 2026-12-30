@@ -53,7 +53,15 @@ bool ClientFileTransfer::isAvailable() const
 
 void ClientFileTransfer::setServerSupport(bool supported)
 {
-  if (supported == m_supported || (supported && !isAvailable())) {
+  if (supported == m_supported) {
+    return;
+  }
+  if (supported && !m_computer->canPasteFiles()) {
+    LOG_WARN("cannot receive files in this session, on linux only X11 (Xorg) sessions can");
+    return;
+  }
+  if (supported && !isAvailable()) {
+    LOG_INFO("receiving files is turned off in the settings, or TLS is");
     return;
   }
   if (!supported) {

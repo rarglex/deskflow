@@ -274,6 +274,10 @@ private:
   // implement them.  returns true iff a switch is permitted.
   bool isSwitchOkay(BaseClientProxy *dst, Direction, int32_t x, int32_t y, int32_t xActive, int32_t yActive);
 
+  // returns true if the cursor would go back to the primary computer
+  // sooner after leaving it than a hand can turn around
+  bool isBounce(const BaseClientProxy *dst) const;
+
   // update switch state due to a mouse move at \p x, \p y that
   // doesn't switch computers.
   void noSwitch(int32_t x, int32_t y);
@@ -420,6 +424,9 @@ private:
   size_t m_maximumClipboardSize = INT_MAX;
   ClientListener *m_clientListener = nullptr;
   Stopwatch m_switchTwoTapTimer;
+
+  // time since the last switch, to ignore the cursor bouncing on a border
+  Stopwatch m_sinceSwitchTimer;
 
   // Name of computer broadcasting the keyboard events
   std::string m_keyboardBroadcastingComputers;

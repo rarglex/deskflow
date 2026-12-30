@@ -6,7 +6,36 @@
 
 #pragma once
 
+#include <QtGlobal>
+
 namespace deskflow::filetransfer {
+
+#if defined(Q_OS_WIN)
+//! Owns a token of the logged in user, whose desktop we are on
+class UserToken
+{
+public:
+  UserToken();
+  UserToken(UserToken const &) = delete;
+  UserToken(UserToken &&) = delete;
+  ~UserToken();
+
+  UserToken &operator=(UserToken const &) = delete;
+  UserToken &operator=(UserToken &&) = delete;
+
+  //! True if we run as SYSTEM, and so are not the user already
+  static bool isNeeded();
+
+  //! Null if we could not get it
+  void *get() const
+  {
+    return m_token;
+  }
+
+private:
+  void *m_token = nullptr;
+};
+#endif
 
 //! Act as the logged in user while in scope
 /*!

@@ -37,6 +37,8 @@ if(WIN32)
     MSWindowsClipboardHTMLConverter.h
     MSWindowsClipboardUTF16Converter.cpp
     MSWindowsClipboardUTF16Converter.h
+    MSWindowsCopiedFiles.cpp
+    MSWindowsCopiedFiles.h
     MSWindowsComputer.cpp
     MSWindowsComputer.h
     MSWindowsDebugOutputter.cpp

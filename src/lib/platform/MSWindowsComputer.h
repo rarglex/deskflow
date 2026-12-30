@@ -113,6 +113,7 @@ public:
   void leave() override;
   bool setClipboard(ClipboardID, const IClipboard *) override;
   std::vector<std::string> getClipboardFiles() const override;
+  std::function<std::vector<std::string>()> getHiddenClipboardFilesReader() const override;
   uint64_t getClipboardVersion() const override;
   void checkClipboards() override;
   void openScreensaver(bool notify) override;

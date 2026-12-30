@@ -15,6 +15,8 @@
 #include "deskflow/ISecondaryComputer.h"
 #include "deskflow/OptionTypes.h"
 
+#include <functional>
+
 class IClipboard;
 
 //! Computer interface
@@ -83,6 +85,16 @@ public:
   Empty if something else was copied, or on platforms without support.
   */
   virtual std::vector<std::string> getClipboardFiles() const
+  {
+    return {};
+  }
+
+  //! Get a slower way to read the files, for when they are hidden from this process
+  /*!
+  What it returns is called once in another thread, and can take a few seconds. Empty if there is no
+  reason to try it.
+  */
+  virtual std::function<std::vector<std::string>()> getHiddenClipboardFilesReader() const
   {
     return {};
   }

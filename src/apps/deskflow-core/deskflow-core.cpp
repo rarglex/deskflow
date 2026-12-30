@@ -19,6 +19,9 @@
 
 #if defined(Q_OS_WIN)
 #include "arch/win32/ArchMiscWindows.h"
+#include "platform/MSWindowsCopiedFiles.h"
+
+#include <cstring>
 #endif
 
 #include <QApplication>
@@ -70,6 +73,11 @@ App *createApp(const CoreArgParser &parser, EventQueue &events, const QString &p
 int main(int argc, char **argv)
 {
 #if defined(Q_OS_WIN)
+  // must be before anything that writes to the standard output
+  if (argc == 2 && std::strcmp(argv[1], deskflow::platform::kPrintCopiedFilesArg) == 0) {
+    return deskflow::platform::printCopiedFiles();
+  }
+
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #endif
 

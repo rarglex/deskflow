@@ -224,6 +224,11 @@ std::vector<std::string> Computer::getClipboardFiles() const
   return m_computer->getClipboardFiles();
 }
 
+std::function<std::vector<std::string>()> Computer::getHiddenClipboardFilesReader() const
+{
+  return m_computer->getHiddenClipboardFilesReader();
+}
+
 uint64_t Computer::getClipboardVersion() const
 {
   return m_computer->getClipboardVersion();

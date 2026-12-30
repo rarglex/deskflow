@@ -50,28 +50,69 @@ Account processAccount()
   return IsWellKnownSid(user->User.Sid, WinLocalSystemSid) ? Account::System : Account::User;
 }
 
-} // namespace
-
-ScopedUserIdentity::ScopedUserIdentity()
+Account account()
 {
-  static const auto account = processAccount();
-  if (account != Account::System) {
-    m_valid = account == Account::User;
+  static const auto s_account = processAccount();
+  return s_account;
+}
+
+// SYSTEM has this privilege, but it is not always enabled
+void enableTcbPrivilege()
+{
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
     return;
   }
+  TOKEN_PRIVILEGES privileges = {};
+  privileges.PrivilegeCount = 1;
+  privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+  if (LookupPrivilegeValueW(nullptr, L"SeTcbPrivilege", &privileges.Privileges[0].Luid)) {
+    AdjustTokenPrivileges(token, FALSE, &privileges, 0, nullptr, nullptr);
+  }
+  CloseHandle(token);
+}
+
+} // namespace
+
+UserToken::UserToken()
+{
+  enableTcbPrivilege();
 
   // the watchdog starts us in the session of the active user
   DWORD session = 0;
-  HANDLE token = nullptr;
-  if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !WTSQueryUserToken(session, &token)) {
+  if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !WTSQueryUserToken(session, &m_token)) {
     LOG_WARN("cannot get the identity of the user, error=%lu", GetLastError());
+    m_token = nullptr;
+  }
+}
+
+UserToken::~UserToken()
+{
+  if (m_token != nullptr) {
+    CloseHandle(m_token);
+  }
+}
+
+bool UserToken::isNeeded()
+{
+  return account() == Account::System;
+}
+
+ScopedUserIdentity::ScopedUserIdentity()
+{
+  if (account() != Account::System) {
+    m_valid = account() == Account::User;
     return;
   }
-  m_impersonating = ImpersonateLoggedOnUser(token) != 0;
+
+  const UserToken token;
+  if (token.get() == nullptr) {
+    return;
+  }
+  m_impersonating = ImpersonateLoggedOnUser(token.get()) != 0;
   if (!m_impersonating) {
     LOG_WARN("cannot act as the user, error=%lu", GetLastError());
   }
-  CloseHandle(token);
   m_valid = m_impersonating;
 }
 

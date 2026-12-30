@@ -22,7 +22,9 @@
 #include "deskflow/Clipboard.h"
 #include "deskflow/DisplayException.h"
 #include "deskflow/KeyMap.h"
+#include "deskflow/filetransfer/ScopedUserIdentity.h"
 #include "platform/MSWindowsClipboard.h"
+#include "platform/MSWindowsCopiedFiles.h"
 #include "platform/MSWindowsDesks.h"
 #include "platform/MSWindowsEventQueueBuffer.h"
 #include "platform/MSWindowsKeyState.h"
@@ -474,6 +476,49 @@ std::vector<std::string> MSWindowsComputer::getClipboardFiles() const
   const auto files = clipboard.getFiles();
   clipboard.close();
   return files;
+}
+
+std::function<std::vector<std::string>()> MSWindowsComputer::getHiddenClipboardFilesReader() const
+{
+  using deskflow::filetransfer::UserToken;
+
+  if (!UserToken::isNeeded() || MSWindowsClipboard::isOwnedByDeskflow() || IsClipboardFormatAvailable(CF_UNICODETEXT) ||
+      IsClipboardFormatAvailable(CF_DIB)) {
+    return {};
+  }
+
+  return [] {
+    std::vector<std::string> files;
+    const UserToken token;
+    if (token.get() == nullptr) {
+      return files;
+    }
+
+    std::wstring core(MAX_PATH, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, core.data(), static_cast<DWORD>(core.size()));
+    while (length == core.size()) {
+      core.resize(core.size() * 2);
+      length = GetModuleFileNameW(nullptr, core.data(), static_cast<DWORD>(core.size()));
+    }
+    core.resize(length);
+
+    const std::string argument = deskflow::platform::kPrintCopiedFilesArg;
+    const auto command = L"\"" + core + L"\" " + std::wstring(argument.begin(), argument.end());
+    DWORD error = ERROR_SUCCESS;
+    files = deskflow::platform::readCopiedFilesFromProcess(token.get(), command, error);
+    if (error != ERROR_SUCCESS) {
+      LOG_WARN("cannot start a process to get the copied files, error=%lu", error);
+      const deskflow::filetransfer::ScopedUserIdentity identity;
+      if (identity.isValid() && OpenClipboard(nullptr)) {
+        files = deskflow::platform::copiedFilesOnOpenClipboard();
+        CloseClipboard();
+      }
+    }
+    if (error == ERROR_SUCCESS || !files.empty()) {
+      LOG_INFO("files copied by the user: %zu", files.size());
+    }
+    return files;
+  };
 }
 
 uint64_t MSWindowsComputer::getClipboardVersion() const

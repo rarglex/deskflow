@@ -49,7 +49,12 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       m_inputFilter(config.getInputFilter()),
       m_computer(computer),
       m_events(events),
-      m_fileTransfer(std::make_unique<ServerFileTransfer>(events, computer))
+      m_fileTransfer(std::make_unique<ServerFileTransfer>(events, computer, [](BaseClientProxy *client) {
+        // whatever could be pasted there until now is not what the user copied last.
+        // it is not dirty, or we would clear it again once the files are there.
+        client->grabClipboard(kClipboardClipboard);
+        client->setClipboardDirty(kClipboardClipboard, false);
+      }))
 {
   // must have a primary client and it must have a canonical name
   assert(m_primaryClient != nullptr);
@@ -511,6 +516,8 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
       sendCopiedFiles();
     }
 
+    m_sinceSwitchTimer.reset();
+
     auto *info = new Server::SwitchToComputerInfo(m_active->getName());
     m_events->addEvent(Event(EventTypes::ServerComputerSwitched, this, info));
   } else {
@@ -521,12 +528,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 void Server::sendCopiedFiles()
 {
   if (m_active != m_primaryClient && m_clipboards[kClipboardClipboard].m_clipboardOwner == getName(m_primaryClient)) {
-    if (m_fileTransfer->sendTo(m_active)) {
-      // whatever could be pasted there until now is not what the user copied last.
-      // it is not dirty, or we would clear it again once the files are there.
-      m_active->grabClipboard(kClipboardClipboard);
-      m_active->setClipboardDirty(kClipboardClipboard, false);
-    }
+    m_fileTransfer->sendTo(m_active);
   }
 }
 
@@ -831,6 +833,12 @@ bool Server::isSwitchOkay(
     return false;
   }
 
+  // the next motion can still switch, so leave the wait and double tap state alone
+  if (isBounce(newComputer)) {
+    LOG_DEBUG("ignored bounce from \"%s\" to \"%s\"", getName(m_active).c_str(), getName(newComputer).c_str());
+    return false;
+  }
+
   // should we switch or not?
   bool preventSwitch = false;
   bool allowSwitch = false;
@@ -903,6 +911,13 @@ bool Server::isSwitchOkay(
   }
 
   return !preventSwitch;
+}
+
+bool Server::isBounce(const BaseClientProxy *dst) const
+{
+  // right after leaving the primary computer the first motions can point the wrong way
+  static const double s_bounceTime = 0.05;
+  return m_active != m_primaryClient && dst == m_primaryClient && m_sinceSwitchTimer.getTime() < s_bounceTime;
 }
 
 void Server::noSwitch(int32_t x, int32_t y)

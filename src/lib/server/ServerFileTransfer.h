@@ -10,10 +10,12 @@
 #include "deskflow/filetransfer/FileChannel.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class BaseClientProxy;
 class IEventQueue;
@@ -30,7 +32,10 @@ has to send a token that we gave it through the first one.
 class ServerFileTransfer
 {
 public:
-  ServerFileTransfer(IEventQueue *events, const deskflow::Computer *computer);
+  using ClearClipboard = std::function<void(BaseClientProxy *client)>;
+
+  //! \p clearClipboard is called before a client gets files, so it stops offering older things
+  ServerFileTransfer(IEventQueue *events, const deskflow::Computer *computer, ClearClipboard clearClipboard);
   ~ServerFileTransfer();
 
   //! Test if files can be copied
@@ -59,12 +64,15 @@ public:
 
   //! Send the copied files to a client, if there are any it does not have
   /*!
-  Also stops sending files that are not on the clipboard any more.  Returns true if files were
-  copied, so the client must not go on offering what was copied before.
+  Also stops sending files that are not on the clipboard any more.
   */
-  bool sendTo(const BaseClientProxy *client);
+  void sendTo(BaseClientProxy *client);
 
 private:
+  void handleHiddenFiles(BaseClientProxy *client, uint64_t request, const std::vector<std::string> &files);
+  void send(BaseClientProxy *client, const std::vector<std::string> &files);
+  void warnNotConnected(const BaseClientProxy *client);
+
   struct Peer
   {
     std::string token;
@@ -73,10 +81,18 @@ private:
 
     // version of the clipboard that was sent
     std::optional<uint64_t> sentVersion;
+
+    // the last time the clipboard was read for this client, zero if it changed since
+    uint64_t request = 0;
   };
 
   IEventQueue *m_events;
   const deskflow::Computer *m_computer;
+  ClearClipboard m_clearClipboard;
+  uint64_t m_lastRequest = 0;
   std::unique_ptr<deskflow::filetransfer::FileWorker> m_worker;
   std::map<const BaseClientProxy *, Peer> m_peers;
+
+  // version of the clipboard that nobody could receive
+  std::optional<uint64_t> m_warnedVersion;
 };
