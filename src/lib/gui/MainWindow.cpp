@@ -80,6 +80,7 @@ MainWindow::MainWindow()
       m_actionStopCore{new QAction(this)},
       m_actionShowHelp{new QAction(this)},
       m_actionCancelFileTransfer{new QAction(this)},
+      m_actionStatus{new QAction(this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
   ui->setupUi(this);
@@ -127,6 +128,9 @@ MainWindow::MainWindow()
   m_actionCancelFileTransfer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
   m_actionCancelFileTransfer->setMenuRole(QAction::NoRole);
   m_actionCancelFileTransfer->setVisible(false);
+
+  m_actionStatus->setMenuRole(QAction::NoRole);
+  m_actionStatus->setEnabled(false);
 
   // Setup the Instance Checking
   // In case of a previous crash remove first
@@ -277,7 +281,11 @@ void MainWindow::connectSlots()
   if (!deskflow::platform::isMac())
     connect(m_trayIcon, &QSystemTrayIcon::activated, this, &MainWindow::trayIconActivated);
 
-  connect(&m_coreProcess, &CoreProcess::connectedClientsChanged, this, &MainWindow::serverClientsChanged);
+  connect(&m_coreProcess, &CoreProcess::connectedClientsChanged, &m_connectionMonitor, &ConnectionMonitor::setConnected);
+  connect(&m_coreProcess, &CoreProcess::latencyMeasured, &m_connectionMonitor, &ConnectionMonitor::addLatency);
+  connect(&m_connectionMonitor, &ConnectionMonitor::labelsChanged, this, &MainWindow::serverClientsChanged);
+  connect(&m_connectionMonitor, &ConnectionMonitor::notice, this, &MainWindow::showConnectionNotice);
+  connect(m_statusBar, &StatusBar::statusTextChanged, this, &MainWindow::showStatusInTray);
   connect(&m_coreProcess, &CoreProcess::unrecognisedClient, this, &MainWindow::handleUnrecognisedClient);
   connect(&m_coreProcess, &CoreProcess::connectionRefused, this, &MainWindow::handleConnectionRefused);
   connect(&m_coreProcess, &CoreProcess::retryIn, this, &MainWindow::updateTimeoutDelay);
@@ -392,6 +400,20 @@ void MainWindow::showFileTransferNotice(const QString &text, bool isWarning)
   if (Settings::value(Settings::Gui::FileClipboardNotices).toBool()) {
     m_trayIcon->showMessage(kAppName, text, isWarning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information);
   }
+}
+
+void MainWindow::showConnectionNotice(const QString &text, bool isWarning)
+{
+  if (Settings::value(Settings::Gui::ConnectionNotices).toBool()) {
+    m_trayIcon->showMessage(kAppName, text, isWarning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information);
+  }
+}
+
+void MainWindow::showStatusInTray(const QString &text)
+{
+  // some desktops don't show the tool tip
+  m_actionStatus->setText(text);
+  m_trayIcon->setToolTip(text);
 }
 
 void MainWindow::serverConfigSaving()
@@ -645,9 +667,9 @@ void MainWindow::serverConnectionConfigureClient(const QString &clientName)
 // End slots
 //////////////////////////////////////////////////////////////////////////////
 
-void MainWindow::open()
+void MainWindow::open(bool background)
 {
-  if (!Settings::value(Settings::Gui::Autohide).toBool())
+  if (!background && !Settings::value(Settings::Gui::Autohide).toBool())
     showAndActivate();
   else if (deskflow::platform::isMac())
     // macOS to call hide after this function ends
@@ -665,7 +687,7 @@ void MainWindow::open()
   const auto kCriticalDialogDelay = 100;
   QTimer::singleShot(kCriticalDialogDelay, this, &messages::raiseCriticalDialog);
 
-  if (!Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
+  if (!background && !Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
     Settings::setValue(Settings::Gui::AutoUpdateCheck, messages::showUpdateCheckOption(this));
   }
 
@@ -675,7 +697,7 @@ void MainWindow::open()
     qDebug() << "skipping check for new version, disabled";
   }
 
-  if (Settings::value(Settings::Gui::AutoStartCore).toBool()) {
+  if (background ? canRunCore() : Settings::value(Settings::Gui::AutoStartCore).toBool()) {
     if (ui->rbModeClient->isChecked() && ui->lineHostname->text().isEmpty())
       return;
     startCore();
@@ -710,14 +732,16 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionCancelFileTransfer, m_actionMinimize,
-       m_actionRestore, m_actionTrayQuit}
+      {m_actionStatus, m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionCancelFileTransfer,
+       m_actionMinimize, m_actionRestore, m_actionTrayQuit}
   );
+  trayMenu->insertSeparator(m_actionStartCore);
   trayMenu->insertSeparator(m_actionMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
   m_trayIcon->setContextMenu(trayMenu);
 
   setTrayIcon();
+  showStatusInTray(m_statusBar->statusText());
   m_trayIcon->show();
 }
 
@@ -976,6 +1000,7 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
   updateStatus();
   if (state != Started) {
     m_fileTransferMonitor.reset();
+    m_connectionMonitor.reset();
   }
   if (state == Started) {
     qDebug() << "recording that core has started";
@@ -1018,6 +1043,12 @@ void MainWindow::coreConnectionStateChanged(ConnectionState state)
   qDebug() << "core connection state changed:" << static_cast<int>(state);
 
   updateStatus();
+
+  // a server lists its clients instead
+  if (m_coreProcess.mode() == CoreMode::Client && m_coreProcess.isStarted()) {
+    const auto host = Settings::value(Settings::Client::RemoteHost).toString();
+    m_connectionMonitor.setConnected(state == ConnectionState::Connected ? QStringList{host} : QStringList{});
+  }
 
   // always assume connection is not secure when connection changes
   // to anything except connected. the only way the padlock shows is

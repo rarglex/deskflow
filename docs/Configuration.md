@@ -104,6 +104,7 @@ This section contains options used by the GUI it will begin with `[gui]`
 | enableUpdateCheck              | `true` or `false` | When true check the update URL to see if a new version was released on start up [default: false] |
 | closeReminder                  | `true` or `false` | Used to track if we have shown the reminder that when you close the app it remain running in the background  [default: true]|
 | closeToTray                    | `true` or `false` | When `true` the gui will run in the systemTray when its closed [default: true] |
+| connectionNotices              | `true` or `false` | Show a notification when the connection with another computer is lost [default: true] |
 | logExpanded                    | `true` or `false` | Should the log section of the GUI be opened [default: false] |
 | symbolicTrayIcon               | `true` or `false` | When true use the monocolor (symbolic) icon false uses a colorful icon for the tray [default: true] |
 | showGenericClientFailureDialog | `true` or `false` | When `true` client connection errors will not show popup error messages [default: true] |

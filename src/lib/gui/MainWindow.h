@@ -15,6 +15,7 @@
 #include <QSystemTrayIcon>
 #include <QUrl>
 
+#include "ConnectionMonitor.h"
 #include "FileTransferMonitor.h"
 #include "VersionChecker.h"
 #include "config/ServerConfig.h"
@@ -67,7 +68,8 @@ public:
   {
     return m_coreProcess.mode();
   }
-  void open();
+  //! \p background: started by the system, so go to the tray and connect
+  void open(bool background = false);
   ServerConfig &serverConfig()
   {
     return m_serverConfig;
@@ -90,6 +92,8 @@ private:
   void serverConfigSaving();
   void coreProcessError(CoreProcess::Error error);
   void coreConnectionStateChanged(ConnectionState state);
+  void showConnectionNotice(const QString &text, bool isWarning);
+  void showStatusInTray(const QString &text);
   void coreProcessStateChanged(ProcessState state);
 
   void trayIconActivated(QSystemTrayIcon::ActivationReason reason);
@@ -170,6 +174,7 @@ private:
 
   VersionChecker m_versionChecker;
   deskflow::gui::FileTransferMonitor m_fileTransferMonitor;
+  deskflow::gui::ConnectionMonitor m_connectionMonitor;
   bool m_secureSocket = false;
   bool m_saveOnExit = true;
   bool m_clientErrorVisible = false;
@@ -206,6 +211,7 @@ private:
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
   QAction *m_actionCancelFileTransfer = nullptr;
+  QAction *m_actionStatus = nullptr;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;

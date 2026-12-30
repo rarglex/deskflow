@@ -86,6 +86,20 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="cbAutostart">
+         <property name="text">
+          <string>Start when you sign in to this computer</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QCheckBox" name="cbConnectionNotices">
+         <property name="text">
+          <string>Tell me when the connection with another computer is lost</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QCheckBox" name="cbPreventSleep">
          <property name="text">
           <string>Prevent this computer from going to sleep</string>

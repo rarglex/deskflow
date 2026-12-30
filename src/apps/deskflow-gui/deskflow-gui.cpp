@@ -12,6 +12,7 @@
 #include "common/PlatformInfo.h"
 #include "common/UrlConstants.h"
 #include "common/VersionInfo.h"
+#include "gui/Autostart.h"
 #include "gui/Diagnostic.h"
 #include "gui/MainWindow.h"
 #include "gui/Messages.h"
@@ -71,12 +72,14 @@ int main(int argc, char *argv[])
   auto helpOption = QCommandLineOption({"h", "help"}, "Display Help on the command line");
   auto versionOption = QCommandLineOption({"v", "version"}, "Display version information");
   auto resetOption = QCommandLineOption("reset", "Reset all settings");
+  auto backgroundOption = QCommandLineOption(autostart::kBackgroundOption, "Start hidden and connect");
 
   QCommandLineParser parser;
   parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
   parser.addOption(helpOption);
   parser.addOption(versionOption);
   parser.addOption(resetOption);
+  parser.addOption(backgroundOption);
   parser.parse(QCoreApplication::arguments());
 
   if (!parser.errorText().isEmpty()) {
@@ -150,8 +153,12 @@ int main(int argc, char *argv[])
     diagnostic::clearSettings(false);
   }
 
+  if (parser.isSet(backgroundOption)) {
+    autostart::waitForTray();
+  }
+
   MainWindow mainWindow;
-  mainWindow.open();
+  mainWindow.open(parser.isSet(backgroundOption));
 
   return QApplication::exec();
 }

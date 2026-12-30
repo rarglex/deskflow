@@ -81,6 +81,7 @@ public:
     inline static const auto UpdateCheckUrl = QStringLiteral("gui/updateCheckUrl");
     inline static const auto CloseReminder = QStringLiteral("gui/closeReminder");
     inline static const auto CloseToTray = QStringLiteral("gui/closeToTray");
+    inline static const auto ConnectionNotices = QStringLiteral("gui/connectionNotices");
     inline static const auto LogExpanded = QStringLiteral("gui/logExpanded");
     inline static const auto SymbolicTrayIcon = QStringLiteral("gui/symbolicTrayIcon");
     inline static const auto WindowGeometry = QStringLiteral("gui/windowGeometry");
@@ -316,6 +317,7 @@ private:
     , Gui::UpdateCheckUrl
     , Gui::CloseReminder
     , Gui::CloseToTray
+    , Gui::ConnectionNotices
     , Gui::LogExpanded
     , Gui::SymbolicTrayIcon
     , Gui::ShownFirstConnectedMessage
@@ -381,6 +383,7 @@ private:
     , Core::FileClipboard
     , Gui::FileClipboardNotices
     , Gui::CloseToTray
+    , Gui::ConnectionNotices
     , Gui::CloseReminder
     , Gui::LogExpanded
     , Gui::SymbolicTrayIcon

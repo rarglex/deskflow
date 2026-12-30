@@ -24,6 +24,7 @@ public:
   explicit StatusBar(QWidget *parent = nullptr);
   void setStatus(ConnectionState connectionState, ProcessState processState, bool isServer);
   void setServerClients(const QStringList &clients);
+  QString statusText() const;
   void setSecurityIconVisible(bool visible);
   void setConnectionInterval(int newInterval);
   bool securityIconVisible() const;
@@ -38,6 +39,7 @@ public:
   void hideFileTransfer();
 
 Q_SIGNALS:
+  void statusTextChanged(const QString &text);
   void requestShowMyFingerprints();
   void requestUpdateVersion();
   void requestCancelFileTransfer();
@@ -48,6 +50,7 @@ protected:
 private:
   void updateText();
   void updateTimerLabel();
+  void setStatusText(const QString &text);
   QPushButton *m_btnFingerprint = nullptr;
   QLabel *m_lblSecurityIcon = nullptr;
   QLabel *m_lblStatus = nullptr;

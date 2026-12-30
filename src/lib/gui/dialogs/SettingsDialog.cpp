@@ -13,6 +13,7 @@
 
 #include "common/I18N.h"
 #include "common/Settings.h"
+#include "gui/Autostart.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/NetworkMonitor.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
@@ -21,6 +22,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QPointer>
 
 using namespace deskflow::gui;
 
@@ -130,6 +132,8 @@ void SettingsDialog::initConnections() const
   connect(ui->groupFileClipboard, &QGroupBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbFileClipboardLimit, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->cbFileClipboardNotices, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbAutostart, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbConnectionNotices, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->rbCloseToTray, &QRadioButton::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->cbElevateDaemon, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->cbAutoUpdate, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
@@ -249,6 +253,14 @@ void SettingsDialog::accept()
   Settings::setValue(Settings::Core::ComputerEnterCommand, ui->lineCommandEnter->text());
   Settings::setValue(Settings::Core::ComputerExitCommand, ui->lineCommandExit->text());
 
+  Settings::setValue(Settings::Gui::ConnectionNotices, ui->cbConnectionNotices->isChecked());
+
+  if (ui->cbAutostart->isChecked() != autostart::isEnabled()) {
+    autostart::setEnabled(ui->cbAutostart->isChecked(), [window = QPointer(parentWidget())] {
+      QMessageBox::warning(window, kAppName, tr("The system did not allow changing the start at sign in."));
+    });
+  }
+
   Settings::ProcessMode mode;
   if (ui->groupService->isChecked())
     mode = Settings::ProcessMode::Service;
@@ -271,6 +283,9 @@ void SettingsDialog::loadFromConfig()
   ui->groupFileClipboard->setChecked(Settings::value(Settings::Core::FileClipboard).toBool());
   ui->sbFileClipboardLimit->setValue(Settings::value(Settings::Core::FileClipboardLimit).toInt());
   ui->cbFileClipboardNotices->setChecked(Settings::value(Settings::Gui::FileClipboardNotices).toBool());
+  ui->cbAutostart->setVisible(autostart::isSupported());
+  ui->cbAutostart->setChecked(autostart::isEnabled());
+  ui->cbConnectionNotices->setChecked(Settings::value(Settings::Gui::ConnectionNotices).toBool());
   ui->cbElevateDaemon->setChecked(Settings::value(Settings::Daemon::Elevate).toBool());
   ui->cbAutoUpdate->setChecked(Settings::value(Settings::Gui::AutoUpdateCheck).toBool());
   ui->cbGuiDebug->setChecked(Settings::value(Settings::Log::GuiDebug).toBool());
@@ -391,6 +406,7 @@ void SettingsDialog::updateControls()
   ui->btnClearAllSettings->setEnabled(writable);
   ui->cbAutoUpdate->setEnabled(writable);
   ui->cbPreventSleep->setEnabled(writable);
+  ui->cbConnectionNotices->setEnabled(writable);
   ui->groupFileClipboard->setEnabled(writable);
   ui->lineTlsCertPath->setEnabled(writable);
   ui->comboTlsKeyLength->setEnabled(writable);
@@ -442,6 +458,8 @@ bool SettingsDialog::isModified() const
       (ui->groupFileClipboard->isChecked() != Settings::value(Settings::Core::FileClipboard).toBool()) ||
       (ui->sbFileClipboardLimit->value() != Settings::value(Settings::Core::FileClipboardLimit).toInt()) ||
       (ui->cbFileClipboardNotices->isChecked() != Settings::value(Settings::Gui::FileClipboardNotices).toBool()) ||
+      (ui->cbAutostart->isChecked() != autostart::isEnabled()) ||
+      (ui->cbConnectionNotices->isChecked() != Settings::value(Settings::Gui::ConnectionNotices).toBool()) ||
       (ui->rbCloseToTray->isChecked() != Settings::value(Settings::Gui::CloseToTray).toBool()) ||
       (ui->cbElevateDaemon->isChecked() != Settings::value(Settings::Daemon::Elevate).toBool()) ||
       (ui->cbAutoUpdate->isChecked() != Settings::value(Settings::Gui::AutoUpdateCheck).toBool()) ||
@@ -481,6 +499,8 @@ bool SettingsDialog::isDefault() const
       (ui->sbFileClipboardLimit->value() == Settings::defaultValue(Settings::Core::FileClipboardLimit).toInt()) &&
       (ui->cbFileClipboardNotices->isChecked() ==
        Settings::defaultValue(Settings::Gui::FileClipboardNotices).toBool()) &&
+      !ui->cbAutostart->isChecked() &&
+      (ui->cbConnectionNotices->isChecked() == Settings::defaultValue(Settings::Gui::ConnectionNotices).toBool()) &&
       (ui->rbCloseToTray->isChecked() == Settings::defaultValue(Settings::Gui::CloseToTray).toBool()) &&
       (ui->cbElevateDaemon->isChecked() == Settings::defaultValue(Settings::Daemon::Elevate).toBool()) &&
       (ui->cbAutoUpdate->isChecked() == Settings::defaultValue(Settings::Gui::AutoUpdateCheck).toBool()) &&
@@ -513,6 +533,8 @@ void SettingsDialog::resetToDefault()
   ui->groupFileClipboard->setChecked(Settings::defaultValue(Settings::Core::FileClipboard).toBool());
   ui->sbFileClipboardLimit->setValue(Settings::defaultValue(Settings::Core::FileClipboardLimit).toInt());
   ui->cbFileClipboardNotices->setChecked(Settings::defaultValue(Settings::Gui::FileClipboardNotices).toBool());
+  ui->cbAutostart->setChecked(false);
+  ui->cbConnectionNotices->setChecked(Settings::defaultValue(Settings::Gui::ConnectionNotices).toBool());
   ui->cbElevateDaemon->setChecked(Settings::defaultValue(Settings::Daemon::Elevate).toBool());
   ui->cbAutoUpdate->setChecked(Settings::defaultValue(Settings::Gui::AutoUpdateCheck).toBool());
   ui->cbGuiDebug->setChecked(Settings::defaultValue(Settings::Log::GuiDebug).toBool());
