@@ -622,7 +622,7 @@ void FileChannelTests::receive_namesForWindows_areChanged()
 {
 #if defined(Q_OS_WIN)
   IncomingCopy incoming;
-  QVERIFY(!incoming.open(m_root, {{"A.txt", 0}, {"a.txt", 0}, {"x:y", 0}, {"nul", 0, true}, {"b.", 0, false, 3}}));
+  QVERIFY(!incoming.open(m_root, {{"A.txt", 0}, {"a.txt", 0}, {"xx:y", 0}, {"nul", 0, true}, {"b.", 0, false, 3}}));
   for (int i = 0; i < 4; ++i) {
     QVERIFY(!incoming.endFile(sha256("")).has_value());
   }
@@ -630,7 +630,7 @@ void FileChannelTests::receive_namesForWindows_areChanged()
   for (const auto &path : incoming.finish()) {
     names << QFileInfo(QString::fromStdString(path)).fileName();
   }
-  QCOMPARE(names, QStringList({"A.txt", "a (2).txt", "x_y", "_nul"}));
+  QCOMPARE(names, QStringList({"A.txt", "a (2).txt", "xx_y", "_nul"}));
 #else
   QSKIP("only Windows changes them");
 #endif
