@@ -79,6 +79,7 @@ MainWindow::MainWindow()
       m_actionRestartCore{new QAction(this)},
       m_actionStopCore{new QAction(this)},
       m_actionShowHelp{new QAction(this)},
+      m_actionCancelFileTransfer{new QAction(this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
   ui->setupUi(this);
@@ -122,6 +123,10 @@ MainWindow::MainWindow()
   m_actionShowHelp->setIcon(QIcon::fromTheme(QStringLiteral("question")));
   m_actionShowHelp->setMenuRole(QAction::NoRole);
   m_actionShowHelp->setShortcut(QKeySequence::HelpContents);
+
+  m_actionCancelFileTransfer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
+  m_actionCancelFileTransfer->setMenuRole(QAction::NoRole);
+  m_actionCancelFileTransfer->setVisible(false);
 
   // Setup the Instance Checking
   // In case of a previous crash remove first
@@ -279,6 +284,19 @@ void MainWindow::connectSlots()
   connect(&m_coreProcess, &CoreProcess::peerFingerprint, this, &MainWindow::handlePeerFingerprint);
   connect(&m_coreProcess, &CoreProcess::missingKeyboardLayouts, this, &MainWindow::handleMissingKeyboardLayouts);
 
+  connect(&m_coreProcess, &CoreProcess::fileTransferChanged, &m_fileTransferMonitor, &FileTransferMonitor::update);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::notice, this, &MainWindow::showFileTransferNotice);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::progressChanged, m_statusBar, &StatusBar::showFileTransfer);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::progressChanged, m_actionCancelFileTransfer, [this] {
+    m_actionCancelFileTransfer->setVisible(true);
+  });
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::ended, m_statusBar, &StatusBar::hideFileTransfer);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::ended, m_actionCancelFileTransfer, [this] {
+    m_actionCancelFileTransfer->setVisible(false);
+  });
+  connect(m_statusBar, &StatusBar::requestCancelFileTransfer, &m_coreProcess, &CoreProcess::cancelFileTransfer);
+  connect(m_actionCancelFileTransfer, &QAction::triggered, &m_coreProcess, &CoreProcess::cancelFileTransfer);
+
   if (Settings::value(Settings::Gui::AutoStartCore).toBool()) {
     connect(ui->btnToggleCore, &QPushButton::clicked, m_actionStopCore, &QAction::trigger, Qt::UniqueConnection);
   } else {
@@ -366,6 +384,13 @@ void MainWindow::settingsChanged(const QString &key)
     }
     updateSecurityIcon(m_statusBar->securityIconVisible());
     return;
+  }
+}
+
+void MainWindow::showFileTransferNotice(const QString &text, bool isWarning)
+{
+  if (Settings::value(Settings::Gui::FileClipboardNotices).toBool()) {
+    m_trayIcon->showMessage(kAppName, text, isWarning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information);
   }
 }
 
@@ -685,7 +710,8 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionMinimize, m_actionRestore, m_actionTrayQuit}
+      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionCancelFileTransfer, m_actionMinimize,
+       m_actionRestore, m_actionTrayQuit}
   );
   trayMenu->insertSeparator(m_actionMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
@@ -948,6 +974,9 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
 {
   using enum ProcessState;
   updateStatus();
+  if (state != Started) {
+    m_fileTransferMonitor.reset();
+  }
   if (state == Started) {
     qDebug() << "recording that core has started";
     Settings::setValue(Settings::Gui::AutoStartCore, true);
@@ -1067,6 +1096,7 @@ void MainWindow::updateText()
   m_actionAbout->setText(tr("About %1...").arg(kAppName));
 
   m_actionShowHelp->setText(tr("View &Help"));
+  m_actionCancelFileTransfer->setText(tr("&Cancel the copy of files"));
 
   //: start / restart core shortcut
   m_actionStartCore->setShortcut(QKeySequence(tr("Ctrl+S")));

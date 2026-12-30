@@ -93,6 +93,72 @@
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="groupFileClipboard">
+         <property name="toolTip">
+          <string>Copy files on one computer and paste them on another. Has to be enabled on both.</string>
+         </property>
+         <property name="title">
+          <string>Copy and paste files</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_15">
+          <item>
+           <layout class="QHBoxLayout" name="horizontalLayout_7">
+            <item>
+             <widget class="QLabel" name="lblFileClipboardLimit">
+              <property name="text">
+               <string>Largest copy</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QSpinBox" name="sbFileClipboardLimit">
+              <property name="suffix">
+               <string> GB</string>
+              </property>
+              <property name="minimum">
+               <number>1</number>
+              </property>
+              <property name="maximum">
+               <number>1000</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="horizontalSpacer_8">
+              <property name="orientation">
+               <enum>Qt::Orientation::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="cbFileClipboardNotices">
+            <property name="text">
+             <string>Show notifications about copied files</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lblFileClipboardNeeds">
+            <property name="text">
+             <string>Needs TLS encryption, and client certificates on the server.</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <layout class="QFormLayout" name="formLayout">
          <item row="1" column="1">
           <widget class="QRadioButton" name="rbIconColorful">

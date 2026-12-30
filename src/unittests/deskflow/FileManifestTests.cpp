@@ -12,7 +12,9 @@ using namespace deskflow::filetransfer;
 
 void FileManifestTests::manifest_roundTrip()
 {
-  const std::vector<FileEntry> entries = {{"a.txt", 0}, {"año ñandú.txt", 0x123456789abcULL}};
+  const std::vector<FileEntry> entries = {
+      {"a.txt", 0}, {"carpeta", 0, true}, {"dentro", 0, true, 1}, {"año ñandú.txt", 0x123456789abcULL, false, 2}
+  };
 
   const auto decoded = decodeManifest(encodeManifest(entries));
 
@@ -36,9 +38,23 @@ void FileManifestTests::manifest_malformed_isRejected_data()
   QTest::newRow("more entries than data") << count("00000002");
   QTest::newRow("huge count") << count("ffffffff");
   QTest::newRow("unknown type") << type;
-  QTest::newRow("name longer than data") << valid.left(13) + QByteArray::fromHex("000000ff") + "a.txt";
-  QTest::newRow("huge name") << valid.left(13) + QByteArray::fromHex("ffffffff") + "a.txt";
+  QTest::newRow("name longer than data") << valid.left(17) + QByteArray::fromHex("000000ff") + "a.txt";
+  QTest::newRow("huge name") << valid.left(17) + QByteArray::fromHex("ffffffff") + "a.txt";
   QTest::newRow("name too long") << QByteArray::fromStdString(encodeManifest({{std::string(256, 'a'), 5}}));
+
+  const auto invalid = [](const char *title, const std::vector<FileEntry> &entries) {
+    QTest::newRow(title) << QByteArray::fromStdString(encodeManifest(entries));
+  };
+  invalid("parent of itself", {{"a", 0, true, 0}});
+  invalid("parent comes later", {{"a", 0, false, 1}, {"b", 0, true}});
+  invalid("parent is a file", {{"a", 0}, {"b", 0, false, 0}});
+  invalid("directory with a size", {{"a", 1, true}});
+  invalid("sizes too large to add", {{"a", UINT64_MAX}, {"b", 1}});
+  std::vector<FileEntry> deep = {{"a", 0, true}};
+  for (uint32_t i = 0; i <= kMaxDepth; ++i) {
+    deep.push_back({"a", 0, true, i});
+  }
+  invalid("too deep", deep);
 }
 
 void FileManifestTests::manifest_malformed_isRejected()
@@ -134,6 +150,15 @@ void FileManifestTests::windowsFileName()
   QFETCH(QString, name);
   QFETCH(QString, expected);
   QCOMPARE(deskflow::filetransfer::windowsFileName(name, 50), expected);
+}
+
+void FileManifestTests::numberedFileName()
+{
+  using deskflow::filetransfer::numberedFileName;
+  QCOMPARE(numberedFileName("a.b.txt", 2), QStringLiteral("a.b (2).txt"));
+  QCOMPARE(numberedFileName("a", 3), QStringLiteral("a (3)"));
+  QCOMPARE(numberedFileName(".profile", 2), QStringLiteral(".profile (2)"));
+  QCOMPARE(numberedFileName("%1.txt", 2), QStringLiteral("%1 (2).txt"));
 }
 
 QTEST_GUILESS_MAIN(FileManifestTests)

@@ -25,12 +25,18 @@ public:
   void listen();
   void broadcastCommand(const QString &command, const QString &args = "");
 
+  bool hasClients() const
+  {
+    return !m_clients.isEmpty();
+  }
+
 Q_SIGNALS:
   void logLevelChanged(const QString &logLevel);
   void configFileChanged(const QString &configFile);
   void startProcessRequested();
   void stopProcessRequested();
   void clearSettingsRequested();
+  void cancelFileTransferRequested();
 
 protected:
   /**!

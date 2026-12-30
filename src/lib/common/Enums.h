@@ -53,4 +53,32 @@ enum class ConnectionRefusal
 };
 Q_ENUM_NS(ConnectionRefusal)
 
+enum class FileTransferState
+{
+  Started,
+  Progress,
+  Finished,
+  Failed
+};
+Q_ENUM_NS(FileTransferState)
+
+// The numbers are part of the network protocol
+enum class FileTransferError : uint8_t
+{
+  Unknown = 0,
+  Cancelled = 1,
+  Replaced = 2,
+  TooLarge = 3,
+  TooManyFiles = 4,
+  NoDiskSpace = 5,
+  NameNotAllowed = 6,
+  CannotRead = 7,
+  CannotWrite = 8,
+  Damaged = 9,
+  TurnedOff = 10,
+  ConnectionLost = 11,
+  CannotPaste = 12
+};
+Q_ENUM_NS(FileTransferError)
+
 } // namespace deskflow::core

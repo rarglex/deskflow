@@ -21,6 +21,8 @@ add_library(${target} STATIC
   Diagnostic.h
   FileTail.cpp
   FileTail.h
+  FileTransferMonitor.cpp
+  FileTransferMonitor.h
   Logger.cpp
   Logger.h
   MainWindow.cpp

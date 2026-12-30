@@ -50,6 +50,7 @@ public:
   {
     inline static const auto CoreMode = QStringLiteral("core/coreMode");
     inline static const auto FileClipboard = QStringLiteral("core/fileClipboard");
+    inline static const auto FileClipboardLimit = QStringLiteral("core/fileClipboardLimit");
     inline static const auto Interface = QStringLiteral("core/interface");
     inline static const auto LastVersion = QStringLiteral("core/lastVersion");
     inline static const auto Port = QStringLiteral("core/port");
@@ -73,6 +74,7 @@ public:
   };
   struct Gui
   {
+    inline static const auto FileClipboardNotices = QStringLiteral("gui/fileClipboardNotices");
     inline static const auto Autohide = QStringLiteral("gui/autoHide");
     inline static const auto AutoStartCore = QStringLiteral("gui/startCoreWithGui");
     inline static const auto AutoUpdateCheck = QStringLiteral("gui/enableUpdateCheck");
@@ -285,6 +287,7 @@ private:
     , Client::XScrollScale
     , Core::CoreMode
     , Core::FileClipboard
+    , Core::FileClipboardLimit
     , Core::Interface
     , Core::LastVersion
     , Core::Port
@@ -306,6 +309,7 @@ private:
     , Log::Level
     , Log::ToFile
     , Log::GuiDebug
+    , Gui::FileClipboardNotices
     , Gui::Autohide
     , Gui::AutoStartCore
     , Gui::AutoUpdateCheck
@@ -375,6 +379,7 @@ private:
   inline static const QStringList m_defaultTrueValues = {
       Core::UseHooks
     , Core::FileClipboard
+    , Gui::FileClipboardNotices
     , Gui::CloseToTray
     , Gui::CloseReminder
     , Gui::LogExpanded

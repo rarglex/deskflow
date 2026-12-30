@@ -15,7 +15,9 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
+#include <QMap>
 #include <QRandomGenerator>
 
 #include <chrono>
@@ -27,8 +29,11 @@
 #include <thread>
 
 using namespace deskflow::filetransfer;
+using State = deskflow::core::FileTransferState;
 
 namespace {
+
+constexpr uint64_t kMaxSize = 10 * 1024 * 1024;
 
 // delivers events when asked to, in the thread of the test
 class TestEventQueue : public MockEventQueue
@@ -188,18 +193,18 @@ struct Fixture
   {
     auto stream = std::make_unique<PipeStream>(events);
     PipeStream::join(*stream, peer);
-    FileChannel::ReceivedHandler handler;
+    FileChannel::Config config;
     if (receives) {
-      handler = [this](const auto &path) { received.push_back(path); };
+      config.received = [this](const auto &paths, const auto &) { received = paths; };
     }
-    channel = std::make_unique<FileChannel>(
-        &events, worker, std::move(stream), handler,
-        [this] {
-          closed = true;
-          channel.reset();
-        },
-        root
-    );
+    config.closed = [this] {
+      closed = true;
+      channel.reset();
+    };
+    config.status = [this](const auto &status) { statuses.push_back(status); };
+    config.maxSize = kMaxSize;
+    config.receiveRoot = root;
+    channel = std::make_unique<FileChannel>(&events, worker, std::move(stream), std::move(config));
   }
 
   bool waitForMessage(const char *code)
@@ -222,7 +227,9 @@ struct Fixture
     uint32_t id = 0;
     uint32_t number = 0;
     std::string text;
-    if (code == "FACK") {
+    if (code == "FCAN" || code == "FREJ") {
+      ProtocolUtil::readf(&peer, "%4i%1i", &id, &reason);
+    } else if (code == "FACK") {
       ProtocolUtil::readf(&peer, "%4i%4i", &id, &number);
     } else if (code == "FOFR" || code == "FCHK" || code == "FEOF") {
       ProtocolUtil::readf(&peer, "%4i%s", &id, &text);
@@ -242,6 +249,15 @@ struct Fixture
     ProtocolUtil::writef(&peer, "FCHK%4i%s", id, &data);
   }
 
+  bool waitForReason(const char *code, TransferError expected)
+  {
+    if (!waitForMessage(code)) {
+      return false;
+    }
+    skipBody(code);
+    return reason == static_cast<uint8_t>(expected);
+  }
+
   void end(const std::string &digest, uint32_t id = 1)
   {
     ProtocolUtil::writef(&peer, "FEOF%4i%s", id, &digest);
@@ -251,8 +267,40 @@ struct Fixture
   FileWorker worker{&events};
   PipeStream peer{events};
   std::vector<std::string> received;
+  std::vector<TransferStatus> statuses;
+  uint8_t reason = 0;
   bool closed = false;
   std::unique_ptr<FileChannel> channel;
+};
+
+// two channels connected to each other
+struct Pair
+{
+  explicit Pair(const QString &root)
+  {
+    auto senderStream = std::make_unique<PipeStream>(events);
+    auto receiverStream = std::make_unique<PipeStream>(events);
+    PipeStream::join(*senderStream, *receiverStream);
+    FileChannel::Config sending;
+    sending.closed = [] {};
+    sending.status = [this](const auto &status) { sent = status; };
+    sending.maxSize = kMaxSize;
+    sender = std::make_unique<FileChannel>(&events, worker, std::move(senderStream), std::move(sending));
+
+    FileChannel::Config receiving;
+    receiving.closed = [] {};
+    receiving.maxSize = kMaxSize;
+    receiving.receiveRoot = root;
+    receiving.received = [this](const auto &paths, const auto &) { received.push_back(paths); };
+    receiver = std::make_unique<FileChannel>(&events, worker, std::move(receiverStream), std::move(receiving));
+  }
+
+  TestEventQueue events;
+  FileWorker worker{&events};
+  std::unique_ptr<FileChannel> sender;
+  std::unique_ptr<FileChannel> receiver;
+  std::vector<std::vector<std::string>> received;
+  TransferStatus sent;
 };
 
 std::string sha256(const std::string &data)
@@ -297,7 +345,7 @@ void FileChannelTests::send_arrivesComplete_data()
   QTest::addColumn<qsizetype>("size");
   QTest::addColumn<QString>("name");
 
-  const auto max = static_cast<qsizetype>(kMaxTransferSize);
+  const auto max = static_cast<qsizetype>(kMaxSize);
   QTest::newRow("empty") << qsizetype(0) << QStringLiteral("empty.txt");
   QTest::newRow("one byte") << qsizetype(1) << QStringLiteral("año ñandú 😀.txt");
   QTest::newRow("one chunk") << qsizetype(kChunkSize) << QStringLiteral("a.bin");
@@ -312,23 +360,15 @@ void FileChannelTests::send_arrivesComplete()
   const auto content = randomBytes(size);
   const auto path = makeFile(content, name);
 
-  TestEventQueue events;
-  FileWorker worker(&events);
-  auto senderStream = std::make_unique<PipeStream>(events);
-  auto receiverStream = std::make_unique<PipeStream>(events);
-  PipeStream::join(*senderStream, *receiverStream);
-  std::vector<std::string> received;
-  FileChannel sender(&events, worker, std::move(senderStream), nullptr, [] {});
-  FileChannel receiver(
-      &events, worker, std::move(receiverStream), [&](const auto &file) { received.push_back(file); }, [] {}, m_root
-  );
+  Pair test(m_root);
+  test.sender->send({path.toStdString()});
+  QVERIFY(test.events.runUntil([&] { return !test.received.empty(); }, 20000));
+  test.events.settle();
 
-  sender.send(path.toStdString());
-  QVERIFY(events.runUntil([&] { return !received.empty(); }, 20000));
-  events.settle();
-
-  QCOMPARE(received.size(), size_t(1));
-  QFile file(QString::fromStdString(received.front()));
+  QCOMPARE(test.sent.state, State::Finished);
+  QCOMPARE(test.received.size(), size_t(1));
+  QCOMPARE(test.received.front().size(), size_t(1));
+  QFile file(QString::fromStdString(test.received.front().front()));
   QCOMPARE(QFileInfo(file).fileName(), name);
   QVERIFY(QFileInfo(file).absoluteFilePath().startsWith(QFileInfo(m_root).absoluteFilePath() + '/'));
   QVERIFY(file.open(QIODevice::ReadOnly));
@@ -341,78 +381,171 @@ void FileChannelTests::send_arrivesComplete()
 
 void FileChannelTests::send_twice_lastOneArrives()
 {
-  TestEventQueue events;
-  FileWorker worker(&events);
-  auto senderStream = std::make_unique<PipeStream>(events);
-  auto receiverStream = std::make_unique<PipeStream>(events);
-  PipeStream::join(*senderStream, *receiverStream);
-  std::vector<std::string> received;
-  FileChannel sender(&events, worker, std::move(senderStream), nullptr, [] {});
-  FileChannel receiver(
-      &events, worker, std::move(receiverStream), [&](const auto &file) { received.push_back(file); }, [] {}, m_root
-  );
+  Pair test(m_root);
+  test.sender->send({makeFile(randomBytes(5000000), "first").toStdString()});
+  test.events.runUntil([this] { return !receivedItems().isEmpty(); });
+  test.sender->send({makeFile("second", "second").toStdString()});
+  QVERIFY(test.events.runUntil([&] { return !test.received.empty(); }));
+  test.events.settle();
 
-  sender.send(makeFile(randomBytes(5000000), "first").toStdString());
-  events.runUntil([this] { return !receivedItems().isEmpty(); });
-  sender.send(makeFile("second", "second").toStdString());
-  QVERIFY(events.runUntil([&] { return !received.empty(); }));
-  events.settle();
-
-  QCOMPARE(received.size(), size_t(1));
-  QVERIFY(QString::fromStdString(received.front()).endsWith("/second"));
+  QCOMPARE(test.received.size(), size_t(1));
+  QVERIFY(QString::fromStdString(test.received.front().front()).endsWith("/second"));
   QCOMPARE(receivedItems().size(), 1);
+}
+
+void FileChannelTests::send_directories_arriveComplete()
+{
+  // more files than messages can be waiting
+  QMap<QString, QByteArray> files;
+  for (int i = 0; i < 400; ++i) {
+    files[QStringLiteral("carpeta ñ/sub %1/archivo %2.txt").arg(i % 7).arg(i)] = randomBytes(i * 10);
+  }
+  files["carpeta ñ/.oculto"] = "x";
+  files["suelto.bin"] = randomBytes(300000);
+  QVERIFY(QDir(m_dir->path()).mkpath("source/carpeta ñ/vacía/más vacía"));
+  for (const auto &[name, content] : files.asKeyValueRange()) {
+    const QFileInfo info(m_dir->filePath("source/" + name));
+    QVERIFY(info.dir().mkpath("."));
+    QFile file(info.filePath());
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(content);
+  }
+#if !defined(Q_OS_WIN)
+  // what is behind a link was not copied
+  QVERIFY(QFile::link("/etc", m_dir->filePath("source/carpeta ñ/enlace")));
+#endif
+
+  Pair test(m_root);
+  test.sender->send(
+      {m_dir->filePath("source/carpeta ñ").toStdString() + "/", m_dir->filePath("source/suelto.bin").toStdString()}
+  );
+  QVERIFY(test.events.runUntil([&] { return !test.received.empty(); }, 20000));
+  test.events.settle();
+
+  QCOMPARE(test.received.front().size(), size_t(2));
+  QCOMPARE(test.sent.files, uint32_t(files.size()));
+  QCOMPARE(test.sent.doneBytes, test.sent.totalBytes);
+#if !defined(Q_OS_WIN)
+  QCOMPARE(test.sent.skipped, 1U);
+#endif
+  const auto root = QFileInfo(QString::fromStdString(test.received.front().front())).dir();
+  QDirIterator iterator(
+      root.path(), QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories
+  );
+  int found = 0;
+  while (iterator.hasNext()) {
+    iterator.next();
+    if (iterator.fileInfo().isFile()) {
+      ++found;
+      QFile file(iterator.filePath());
+      QVERIFY(file.open(QIODevice::ReadOnly));
+      QVERIFY(file.readAll() == files.value(root.relativeFilePath(iterator.filePath())));
+    }
+  }
+  QCOMPARE(found, files.size());
+  QVERIFY(QFileInfo(root.filePath("carpeta ñ/vacía/más vacía")).isDir());
+}
+
+void FileChannelTests::send_emptyDirectory_arrives()
+{
+  QVERIFY(QDir(m_dir->path()).mkdir("directory"));
+  Pair test(m_root);
+  test.sender->send({m_dir->filePath("directory").toStdString()});
+  QVERIFY(test.events.runUntil([&] { return !test.received.empty(); }));
+  QVERIFY(QFileInfo(QString::fromStdString(test.received.front().front())).isDir());
+}
+
+void FileChannelTests::cancel_eitherSide_leavesNothing_data()
+{
+  QTest::addColumn<bool>("receiver");
+  QTest::newRow("sender") << false;
+  QTest::newRow("receiver") << true;
+}
+
+void FileChannelTests::cancel_eitherSide_leavesNothing()
+{
+  QFETCH(bool, receiver);
+  Pair test(m_root);
+  test.sender->send({makeFile(randomBytes(5000000)).toStdString()});
+  QVERIFY(test.events.runUntil([this] { return !receivedItems().isEmpty(); }));
+  if (receiver) {
+    test.receiver->cancelReceiving(TransferError::Cancelled);
+  } else {
+    test.sender->cancelSending(TransferError::Cancelled);
+  }
+  QVERIFY(test.events.runUntil([this] { return receivedItems().isEmpty(); }));
+  test.events.settle();
+
+  QCOMPARE(test.sent.state, State::Failed);
+  QCOMPARE(test.sent.error, TransferError::Cancelled);
+  QVERIFY(test.received.empty());
+  QVERIFY(receivedItems().isEmpty());
 }
 
 void FileChannelTests::send_unusableItem_offersNothing_data()
 {
-  QTest::addColumn<QString>("item");
-  QTest::newRow("missing") << "missing";
-  QTest::newRow("directory") << "directory";
-  QTest::newRow("too large") << "large";
+  QTest::addColumn<QStringList>("items");
+  QTest::addColumn<TransferError>("error");
+  QTest::newRow("missing") << QStringList{"missing"} << TransferError::CannotRead;
+  QTest::newRow("too large") << QStringList{"large"} << TransferError::TooLarge;
+  QTest::newRow("too large together") << QStringList{"half", "half", "half"} << TransferError::TooLarge;
+  QTest::newRow("too large inside") << QStringList{"directory"} << TransferError::TooLarge;
+  QTest::newRow("too many") << QStringList(kMaxManifestEntries + 1, "half0") << TransferError::TooManyFiles;
 #if !defined(Q_OS_WIN)
-  QTest::newRow("symbolic link") << "link";
+  QTest::newRow("symbolic link") << QStringList{"link"} << TransferError::CannotRead;
 #endif
 }
 
 void FileChannelTests::send_unusableItem_offersNothing()
 {
-  QFETCH(QString, item);
+  QFETCH(QStringList, items);
+  QFETCH(TransferError, error);
   QVERIFY(QDir(m_dir->path()).mkdir("directory"));
+  makeFile({}, "half0");
+  QVERIFY(QFile::resize(makeFile({}, "half"), kMaxSize / 2));
+  QVERIFY(QFile::resize(makeFile({}, "directory/large"), kMaxSize + 1));
   QFile large(makeFile({}, "large"));
-  QVERIFY(large.resize(static_cast<qint64>(kMaxTransferSize) + 1));
+  QVERIFY(large.resize(static_cast<qint64>(kMaxSize) + 1));
 #if !defined(Q_OS_WIN)
   QVERIFY(QFile::link(makeFile("secret", "target"), m_dir->filePath("link")));
 #endif
 
   Fixture test(m_root);
-  test.channel->send(m_dir->filePath(item).toStdString());
-  test.events.settle();
+  std::vector<std::string> paths;
+  for (const auto &item : items) {
+    paths.push_back(m_dir->filePath(item).toStdString());
+  }
+  test.channel->send(paths);
 
+  // the other computer is told, because the user is there
+  QVERIFY(test.waitForReason("FCAN", error));
   QCOMPARE(test.peer.getSize(), 0U);
+  QCOMPARE(test.statuses.size(), size_t(1));
+  QCOMPARE(test.statuses.front().error, error);
 }
 
 void FileChannelTests::send_noConfirmation_stopsAtWindow()
 {
   Fixture test(m_root);
-  test.channel->send(makeFile(QByteArray(kChunkSize * 20, 'x')).toStdString());
+  test.channel->send({makeFile(QByteArray(kChunkSize * 20, 'x')).toStdString()});
   QVERIFY(test.waitForMessage("FOFR"));
   test.skipBody("FOFR");
   ProtocolUtil::writef(&test.peer, "FACC%4i", 1);
   test.events.settle();
 
   const uint32_t message = 4 + 4 + 4 + kChunkSize;
-  QCOMPARE(test.peer.getSize(), kWindow * message);
+  QCOMPARE(test.peer.getSize(), kWindowBytes / kChunkSize * message);
 
   ProtocolUtil::writef(&test.peer, "FACK%4i%4i", 1, 3);
   test.events.settle();
-  QCOMPARE(test.peer.getSize(), (kWindow + 3) * message);
+  QCOMPARE(test.peer.getSize(), (kWindowBytes / kChunkSize + 3) * message);
 }
 
 void FileChannelTests::send_fileShrinks_isCancelled()
 {
   Fixture test(m_root);
   const auto path = makeFile(QByteArray(kChunkSize * 20, 'x'));
-  test.channel->send(path.toStdString());
+  test.channel->send({path.toStdString()});
   QVERIFY(test.waitForMessage("FOFR"));
   test.skipBody("FOFR");
   QVERIFY(QFile::resize(path, 10));
@@ -435,10 +568,9 @@ void FileChannelTests::receive_unsafeName_isRejected()
   QFETCH(QByteArray, name);
   Fixture test(m_root);
   test.offer({{name.toStdString(), 4}});
+  QVERIFY(test.waitForReason("FREJ", TransferError::NameNotAllowed));
   test.chunk("evil");
   test.end(sha256("evil"));
-
-  QVERIFY(test.waitForMessage("FREJ"));
   test.events.settle();
   QVERIFY(test.received.empty());
   QVERIFY(!QFile::exists(m_dir->filePath("evil")));
@@ -447,7 +579,7 @@ void FileChannelTests::receive_unsafeName_isRejected()
 
 void FileChannelTests::receive_tooLarge_isRejected()
 {
-  for (const auto size : {kMaxTransferSize + 1, uint64_t(1) << 63, UINT64_MAX}) {
+  for (const auto size : {kMaxSize + 1, uint64_t(1) << 63, UINT64_MAX}) {
     Fixture test(m_root);
     test.offer({{"a", size}});
     QVERIFY(test.waitForMessage("FREJ"));
@@ -455,11 +587,66 @@ void FileChannelTests::receive_tooLarge_isRejected()
   }
 }
 
-void FileChannelTests::receive_severalFiles_isRejected()
+void FileChannelTests::receive_unsafeDirectory_isRejected()
 {
   Fixture test(m_root);
-  test.offer({{"a", 1}, {"b", 1}});
-  QVERIFY(test.waitForMessage("FREJ"));
+  test.offer({{"a", 0, true}, {"..", 0, true, 0}, {"evil", 4, false, 1}});
+  QVERIFY(test.waitForReason("FREJ", TransferError::NameNotAllowed));
+  QVERIFY(receivedItems().isEmpty());
+}
+
+void FileChannelTests::receive_sameNames_getNumbers()
+{
+  // the name of the temporary file is taken too
+  Fixture test(m_root);
+  test.offer(
+      {{"a.b.txt", 0}, {"a.b.txt", 0}, {"a.b.txt", 0}, {".deskflow-incoming.part", 0}, {"d", 0, true}, {"d", 0, true}}
+  );
+  QVERIFY(test.waitForMessage("FACC"));
+  test.skipBody("FACC");
+  for (int i = 0; i < 4; ++i) {
+    test.end(sha256(""));
+  }
+  ProtocolUtil::writef(&test.peer, "FEND%4i", 1);
+  QVERIFY(test.waitForMessage("FDON"));
+
+  QStringList names;
+  for (const auto &path : test.received) {
+    names << QFileInfo(QString::fromStdString(path)).fileName();
+    QVERIFY(QFileInfo::exists(QString::fromStdString(path)));
+  }
+  QCOMPARE(names, QStringList({"a.b.txt", "a.b (2).txt", "a.b (3).txt", ".deskflow-incoming (2).part", "d", "d (2)"}));
+}
+
+void FileChannelTests::receive_namesForWindows_areChanged()
+{
+#if defined(Q_OS_WIN)
+  IncomingCopy incoming;
+  QVERIFY(!incoming.open(m_root, {{"A.txt", 0}, {"a.txt", 0}, {"x:y", 0}, {"nul", 0, true}, {"b.", 0, false, 3}}));
+  for (int i = 0; i < 4; ++i) {
+    QVERIFY(!incoming.endFile(sha256("")).has_value());
+  }
+  QStringList names;
+  for (const auto &path : incoming.finish()) {
+    names << QFileInfo(QString::fromStdString(path)).fileName();
+  }
+  QCOMPARE(names, QStringList({"A.txt", "a (2).txt", "x_y", "_nul"}));
+#else
+  QSKIP("only Windows changes them");
+#endif
+}
+
+void FileChannelTests::receive_cancelWithReason_isReported()
+{
+  // the other computer could not even offer them
+  Fixture test(m_root);
+  ProtocolUtil::writef(&test.peer, "FCAN%4i%1i", 1, 3);
+  ProtocolUtil::writef(&test.peer, "FCAN%4i%1i", 1, 200);
+  test.events.settle();
+  QCOMPARE(test.statuses.size(), size_t(2));
+  QVERIFY(test.statuses[0].receiving);
+  QCOMPARE(test.statuses[0].error, TransferError::TooLarge);
+  QCOMPARE(test.statuses[1].error, TransferError::Unknown);
 }
 
 void FileChannelTests::receive_noHandler_isRejected()
@@ -525,7 +712,8 @@ void FileChannelTests::receive_misbehavingSender_isDisconnected_data()
 {
   QTest::addColumn<QString>("what");
   for (const auto *what :
-       {"too much data", "chunk too large", "empty chunk", "end too soon", "flood", "bad offer", "unknown message"}) {
+       {"too much data", "chunk too large", "empty chunk", "end too soon", "flood", "bytes flood", "missing file",
+        "bad offer", "unknown message"}) {
     QTest::newRow(what) << QString(what);
   }
 }
@@ -550,9 +738,15 @@ void FileChannelTests::receive_misbehavingSender_isDisconnected()
     test.end(sha256(""));
   } else if (what == "flood") {
     // all of them are handled at once, before the disk confirms any
-    for (uint32_t i = 0; i < kWindow + 1; ++i) {
+    for (uint32_t i = 0; i < kWindowMessages + 1; ++i) {
       test.chunk("x");
     }
+  } else if (what == "bytes flood") {
+    for (uint32_t i = 0; i < kWindowBytes / kChunkSize + 1; ++i) {
+      test.chunk(std::string(kChunkSize, 'x'));
+    }
+  } else if (what == "missing file") {
+    ProtocolUtil::writef(&test.peer, "FEND%4i", 1);
   } else if (what == "bad offer") {
     const std::string manifest = "garbage";
     ProtocolUtil::writef(&test.peer, "FOFR%4i%s", 3, &manifest);
@@ -565,10 +759,10 @@ void FileChannelTests::receive_misbehavingSender_isDisconnected()
   QVERIFY(test.received.empty());
 }
 
-void FileChannelTests::incomingFile_existingName_isNotOverwritten()
+void FileChannelTests::incomingCopy_existingName_isNotOverwritten()
 {
-  IncomingFile incoming;
-  QVERIFY(incoming.open(m_root, "a", 3));
+  IncomingCopy incoming;
+  QVERIFY(!incoming.open(m_root, {{"a", 3}}).has_value());
   QCOMPARE(receivedItems().size(), 1);
   QFile existing(QStringLiteral("%1/%2/a").arg(m_root, receivedItems().front()));
   QVERIFY(existing.open(QIODevice::WriteOnly));
@@ -576,7 +770,8 @@ void FileChannelTests::incomingFile_existingName_isNotOverwritten()
   existing.close();
 
   QVERIFY(incoming.write("new"));
-  QVERIFY(!incoming.finish(sha256("new")).has_value());
+  QVERIFY(incoming.endFile(sha256("new")).has_value());
+  QVERIFY(incoming.finish().empty());
 
   QVERIFY(existing.open(QIODevice::ReadOnly));
   QCOMPARE(existing.readAll(), QByteArray("old"));
@@ -605,6 +800,16 @@ void FileChannelTests::removeOldReceivedFiles_onlyOldOnes()
   auto left = receivedItems();
   left.sort();
   QCOMPARE(left, QStringList({recentName, usedName, names.last()}));
+}
+
+void FileChannelTests::removeReceivedFiles_onlyOurs()
+{
+  const QStringList names = {QString(32, 'a'), QStringLiteral("not ours")};
+  for (const auto &name : names) {
+    QVERIFY(QDir().mkpath(m_root + '/' + name));
+    removeReceivedFiles({(m_root + '/' + name + "/file").toStdString()});
+  }
+  QCOMPARE(receivedItems(), QStringList{names.last()});
 }
 
 QTEST_GUILESS_MAIN(FileChannelTests)

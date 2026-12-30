@@ -10,9 +10,9 @@
 #include "base/Log.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/ProtocolUtil.h"
-#include "deskflow/filetransfer/FileManifest.h"
 #include "io/IStream.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace deskflow::filetransfer {
@@ -22,29 +22,55 @@ namespace {
 constexpr auto kMsgOffer = "FOFR%4i%s";
 constexpr auto kMsgAccept = "FACC%4i";
 constexpr auto kMsgChunk = "FCHK%4i%s";
+constexpr auto kMsgEndOfFile = "FEOF%4i%s";
 constexpr auto kMsgConfirm = "FACK%4i%4i";
-constexpr auto kMsgEnd = "FEOF%4i%s";
+constexpr auto kMsgEnd = "FEND%4i";
 constexpr auto kMsgDone = "FDON%4i";
-constexpr auto kMsgCancel = "FCAN%4i";
-constexpr auto kMsgReject = "FREJ%4i";
+constexpr auto kMsgCancel = "FCAN%4i%1i";
+constexpr auto kMsgReject = "FREJ%4i%1i";
+
+// seconds between reports of the progress
+constexpr double kReportInterval = 0.5;
 
 bool isMessage(const uint8_t *code, const char *message)
 {
   return std::memcmp(code, message, 4) == 0;
 }
 
+// the number comes from the network
+TransferError toError(uint8_t reason)
+{
+  return reason <= static_cast<uint8_t>(TransferError::CannotPaste) ? static_cast<TransferError>(reason)
+                                                                    : TransferError::Unknown;
+}
+
+unsigned long long toPrintable(uint64_t bytes)
+{
+  return static_cast<unsigned long long>(bytes);
+}
+
 } // namespace
 
-FileChannel::FileChannel(
-    IEventQueue *events, FileWorker &worker, std::unique_ptr<IStream> stream, ReceivedHandler received,
-    ClosedHandler closed, const QString &receiveRoot
-)
+void FileChannel::Window::add(uint32_t size)
+{
+  sizes.push_back(size);
+  bytes += size;
+  ++count;
+}
+
+uint32_t FileChannel::Window::removeFirst()
+{
+  const auto size = sizes.front();
+  sizes.pop_front();
+  bytes -= size;
+  return size;
+}
+
+FileChannel::FileChannel(IEventQueue *events, FileWorker &worker, std::unique_ptr<IStream> stream, Config config)
     : m_events(events),
       m_worker(worker),
       m_stream(std::move(stream)),
-      m_received(std::move(received)),
-      m_closed(std::move(closed)),
-      m_receiveRoot(receiveRoot)
+      m_config(std::move(config))
 {
   using enum EventTypes;
   void *target = m_stream->getEventTarget();
@@ -62,11 +88,13 @@ FileChannel::FileChannel(
 
 FileChannel::~FileChannel()
 {
-  discardIncoming();
   if (m_open) {
     removeHandlers();
+    m_open = false;
     m_stream->close();
   }
+  cancelSending(TransferError::ConnectionLost);
+  cancelReceiving(TransferError::ConnectionLost);
 }
 
 void FileChannel::removeHandlers()
@@ -87,24 +115,38 @@ void FileChannel::close()
   }
   LOG_DEBUG("file connection closed");
   m_open = false;
-  m_outgoing.reset();
-  discardIncoming();
+  cancelSending(TransferError::ConnectionLost);
+  cancelReceiving(TransferError::ConnectionLost);
   removeHandlers();
   m_stream->close();
 
   // the owner deletes this object, which cannot happen while it is handling an event
-  m_worker.runInEventLoop([closed = std::move(m_closed), alive = std::weak_ptr(m_alive)] {
+  m_worker.runInEventLoop([closed = std::move(m_config.closed), alive = std::weak_ptr(m_alive)] {
     if (!alive.expired()) {
       closed();
     }
   });
 }
 
+void FileChannel::report(const TransferStatus &status) const
+{
+  if (m_config.status) {
+    m_config.status(status);
+  }
+}
+
+void FileChannel::reportFailure(TransferStatus status, TransferError reason) const
+{
+  status.state = deskflow::core::FileTransferState::Failed;
+  status.error = reason;
+  report(status);
+}
+
 //
 // Sending
 //
 
-void FileChannel::send(const std::string &path)
+void FileChannel::send(const std::vector<std::string> &paths)
 {
   cancelSending();
   if (!m_open) {
@@ -113,102 +155,145 @@ void FileChannel::send(const std::string &path)
 
   m_outgoing = std::make_unique<Outgoing>();
   m_outgoing->id = ++m_lastId;
-  m_outgoing->file = std::make_shared<OutgoingFile>();
+  m_outgoing->copy = std::make_shared<OutgoingCopy>();
 
-  auto open = [this, &worker = m_worker, alive = std::weak_ptr(m_alive), id = m_outgoing->id, file = m_outgoing->file,
-               path] {
-    const bool ok = file->open(QString::fromStdString(path));
-    worker.runInEventLoop([this, alive, id, ok] {
+  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), id = m_outgoing->id, copy = m_outgoing->copy,
+                paths, maxSize = m_config.maxSize] {
+    const auto error = copy->open(paths, maxSize);
+    const auto manifest = error.has_value() ? std::string() : encodeManifest(copy->entries());
+    worker.runInEventLoop([this, alive, id, error, manifest] {
       if (alive.expired() || m_outgoing == nullptr || m_outgoing->id != id) {
         return;
       }
-      if (!ok) {
-        m_outgoing.reset();
+      auto &status = m_outgoing->status;
+      status.files = m_outgoing->copy->fileCount();
+      status.totalBytes = m_outgoing->copy->totalSize();
+      status.skipped = m_outgoing->copy->skipped();
+      if (error.has_value()) {
+        failSending(*error);
         return;
       }
-      LOG_INFO("sending a file, %llu bytes", static_cast<unsigned long long>(m_outgoing->file->size()));
-      const auto manifest = encodeManifest({{m_outgoing->file->name(), m_outgoing->file->size()}});
+      LOG_INFO("sending %u files, %llu bytes", status.files, toPrintable(status.totalBytes));
+      if (status.skipped > 0) {
+        LOG_WARN("left out %u items that are not regular files or directories", status.skipped);
+      }
+      report(status);
       ProtocolUtil::writef(m_stream.get(), kMsgOffer, id, &manifest);
     });
-  };
-  m_worker.run(std::move(open));
+  });
 }
 
-void FileChannel::cancelSending()
+void FileChannel::cancelSending(TransferError reason)
 {
-  if (m_outgoing == nullptr) {
-    return;
+  if (m_outgoing != nullptr) {
+    LOG_INFO("stopped sending the files");
+    failSending(reason);
   }
-  LOG_INFO("stopped sending the file");
+}
+
+void FileChannel::failSending(TransferError reason)
+{
+  const auto outgoing = std::move(m_outgoing);
+  outgoing->copy->cancel();
   if (m_open) {
-    ProtocolUtil::writef(m_stream.get(), kMsgCancel, m_outgoing->id);
+    ProtocolUtil::writef(m_stream.get(), kMsgCancel, outgoing->id, static_cast<uint8_t>(reason));
   }
-  m_outgoing.reset();
+  reportFailure(outgoing->status, reason);
 }
 
-void FileChannel::readNextChunk()
+void FileChannel::readNext()
 {
-  if (!m_outgoing->accepted || m_outgoing->reading || m_outgoing->finished ||
-      m_outgoing->sent - m_outgoing->confirmed >= kWindow) {
+  if (!m_outgoing->accepted || m_outgoing->reading || m_outgoing->finished || m_outgoing->window.isFull()) {
     return;
   }
   m_outgoing->reading = true;
 
-  auto read = [this, &worker = m_worker, alive = std::weak_ptr(m_alive), id = m_outgoing->id, file = m_outgoing->file] {
-    std::optional<std::string> data = std::string();
-    if (!file->isFinished()) {
-      data = file->readChunk();
+  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), id = m_outgoing->id,
+                copy = m_outgoing->copy] {
+    // there may be only directories
+    std::optional<OutgoingCopy::Piece> piece;
+    const bool empty = copy->isFinished();
+    if (!empty) {
+      piece = copy->read();
     }
-    const bool finished = file->isFinished();
-    const auto digest = data.has_value() && finished ? file->digest() : std::string();
+    const bool finished = copy->isFinished();
 
-    worker.runInEventLoop([this, alive, id, data = std::move(data), finished, digest] {
+    worker.runInEventLoop([this, alive, id, piece = std::move(piece), empty, finished] {
       if (alive.expired() || m_outgoing == nullptr || m_outgoing->id != id) {
         return;
       }
-      if (!data.has_value()) {
-        cancelSending();
+      if (!empty && !piece.has_value()) {
+        failSending(TransferError::CannotRead);
         return;
       }
       m_outgoing->reading = false;
-      if (!data->empty()) {
-        ProtocolUtil::writef(m_stream.get(), kMsgChunk, id, &*data);
-        ++m_outgoing->sent;
+      if (piece.has_value()) {
+        ProtocolUtil::writef(m_stream.get(), piece->end ? kMsgEndOfFile : kMsgChunk, id, &piece->data);
+        m_outgoing->window.add(piece->end ? 0 : static_cast<uint32_t>(piece->data.size()));
       }
       if (finished) {
-        ProtocolUtil::writef(m_stream.get(), kMsgEnd, id, &digest);
+        ProtocolUtil::writef(m_stream.get(), kMsgEnd, id);
         m_outgoing->finished = true;
       }
-      readNextChunk();
+      readNext();
     });
-  };
-  m_worker.run(std::move(read));
+  });
+}
+
+bool FileChannel::handleConfirmation()
+{
+  uint32_t id = 0;
+  uint32_t confirmed = 0;
+  if (!ProtocolUtil::readf(m_stream.get(), kMsgConfirm + 4, &id, &confirmed)) {
+    return false;
+  }
+  if (m_outgoing == nullptr || m_outgoing->id != id) {
+    return true;
+  }
+
+  auto &window = m_outgoing->window;
+  auto &status = m_outgoing->status;
+  const auto waiting = window.count - confirmed;
+  if (confirmed > window.count || waiting > window.sizes.size()) {
+    return false;
+  }
+  while (window.sizes.size() > waiting) {
+    status.doneBytes += window.removeFirst();
+  }
+  if (m_outgoing->sinceStatus.getTime() >= kReportInterval) {
+    m_outgoing->sinceStatus.reset();
+    status.state = deskflow::core::FileTransferState::Progress;
+    report(status);
+  }
+  readNext();
+  return true;
 }
 
 //
 // Receiving
 //
 
-void FileChannel::cancelReceiving()
+void FileChannel::cancelReceiving(TransferError reason)
 {
   if (m_incoming != nullptr) {
-    LOG_INFO("stopped receiving the file");
-    rejectIncoming();
+    LOG_INFO("stopped receiving the files");
+    rejectIncoming(reason);
   }
 }
 
-void FileChannel::rejectIncoming()
+void FileChannel::rejectIncoming(TransferError reason)
 {
   if (m_open) {
-    ProtocolUtil::writef(m_stream.get(), kMsgReject, m_incoming->id);
+    ProtocolUtil::writef(m_stream.get(), kMsgReject, m_incoming->id, static_cast<uint8_t>(reason));
   }
+  reportFailure(m_incoming->status, reason);
   discardIncoming();
 }
 
 void FileChannel::discardIncoming()
 {
   if (m_incoming != nullptr) {
-    m_worker.run([file = m_incoming->file] { file->discard(); });
+    m_worker.run([copy = m_incoming->copy] { copy->discard(); });
     m_incoming.reset();
   }
 }
@@ -220,37 +305,53 @@ bool FileChannel::handleOffer()
   if (!ProtocolUtil::readf(m_stream.get(), kMsgOffer + 4, &id, &data)) {
     return false;
   }
-  const auto manifest = decodeManifest(data);
-  if (!manifest.has_value()) {
+  auto entries = decodeManifest(data);
+  if (!entries.has_value()) {
     return false;
   }
 
   // only one copy at a time, and the last one wins
-  discardIncoming();
+  if (m_incoming != nullptr) {
+    reportFailure(m_incoming->status, TransferError::Replaced);
+    discardIncoming();
+  }
 
-  const auto &entry = manifest->front();
-  const auto name = safeFileName(entry.name);
-  if (m_received == nullptr || manifest->size() != 1 || entry.size > kMaxTransferSize || !name.has_value()) {
-    LOG_WARN("refused a file, it is too large or has a name that is not allowed");
-    ProtocolUtil::writef(m_stream.get(), kMsgReject, id);
+  m_incoming = std::make_unique<Incoming>();
+  m_incoming->id = id;
+  m_incoming->copy = std::make_shared<IncomingCopy>();
+  auto &status = m_incoming->status;
+  status.receiving = true;
+  for (const auto &entry : *entries) {
+    if (!entry.directory) {
+      ++status.files;
+      status.totalBytes += entry.size;
+      m_incoming->remaining.push_back(entry.size);
+    }
+  }
+
+  if (!m_config.received) {
+    LOG_WARN("refused the files, they cannot be pasted here");
+    rejectIncoming(TransferError::TurnedOff);
+    return true;
+  }
+  if (status.totalBytes > m_config.maxSize) {
+    LOG_WARN("refused the files, they are larger than the limit");
+    rejectIncoming(TransferError::TooLarge);
     return true;
   }
 
-  LOG_INFO("receiving a file, %llu bytes", static_cast<unsigned long long>(entry.size));
-  m_incoming = std::make_unique<Incoming>();
-  m_incoming->id = id;
-  m_incoming->remaining = entry.size;
-  m_incoming->file = std::make_shared<IncomingFile>();
+  LOG_INFO("receiving %u files, %llu bytes", status.files, toPrintable(status.totalBytes));
+  report(status);
 
-  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), file = m_incoming->file, root = m_receiveRoot,
-                name = *name, size = entry.size] {
-    const bool ok = file->open(root, name, size);
-    worker.runInEventLoop([this, alive, file, ok] {
-      if (alive.expired() || m_incoming == nullptr || m_incoming->file != file) {
+  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), copy = m_incoming->copy,
+                root = m_config.receiveRoot, entries = std::move(*entries)] {
+    const auto error = copy->open(root, entries);
+    worker.runInEventLoop([this, alive, copy, error] {
+      if (alive.expired() || m_incoming == nullptr || m_incoming->copy != copy) {
         return;
       }
-      if (!ok) {
-        rejectIncoming();
+      if (error.has_value()) {
+        rejectIncoming(*error);
         return;
       }
       m_incoming->ready = true;
@@ -258,6 +359,34 @@ bool FileChannel::handleOffer()
     });
   });
   return true;
+}
+
+void FileChannel::write(std::function<std::optional<TransferError>(IncomingCopy &)> task)
+{
+  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), copy = m_incoming->copy,
+                task = std::move(task)] {
+    const auto error = task(*copy);
+    worker.runInEventLoop([this, alive, copy, error] {
+      if (alive.expired() || m_incoming == nullptr || m_incoming->copy != copy) {
+        return;
+      }
+      if (error.has_value()) {
+        rejectIncoming(*error);
+        return;
+      }
+
+      auto &window = m_incoming->window;
+      auto &status = m_incoming->status;
+      status.doneBytes += window.removeFirst();
+      const auto confirmed = window.count - static_cast<uint32_t>(window.sizes.size());
+      ProtocolUtil::writef(m_stream.get(), kMsgConfirm, m_incoming->id, confirmed);
+      if (m_incoming->sinceStatus.getTime() >= kReportInterval) {
+        m_incoming->sinceStatus.reset();
+        status.state = deskflow::core::FileTransferState::Progress;
+        report(status);
+      }
+    });
+  });
 }
 
 bool FileChannel::handleChunk()
@@ -274,60 +403,73 @@ bool FileChannel::handleChunk()
   }
 
   // a well behaved sender never does any of this
-  if (!m_incoming->ready || m_incoming->finishing || data.empty() || data.size() > kChunkSize ||
-      data.size() > m_incoming->remaining || m_incoming->received - m_incoming->written >= kWindow) {
+  auto &remaining = m_incoming->remaining;
+  if (!m_incoming->ready || m_incoming->finishing || m_incoming->window.isFull() || data.empty() ||
+      data.size() > kChunkSize || remaining.empty() || data.size() > remaining.front()) {
     return false;
   }
-  m_incoming->remaining -= data.size();
-  ++m_incoming->received;
+  remaining.front() -= data.size();
+  m_incoming->window.add(static_cast<uint32_t>(data.size()));
 
-  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), file = m_incoming->file,
-                data = std::move(data)] {
-    const bool ok = file->write(data);
-    worker.runInEventLoop([this, alive, file, ok] {
-      if (alive.expired() || m_incoming == nullptr || m_incoming->file != file) {
-        return;
-      }
-      if (!ok) {
-        rejectIncoming();
-        return;
-      }
-      ++m_incoming->written;
-      ProtocolUtil::writef(m_stream.get(), kMsgConfirm, m_incoming->id, m_incoming->written);
-    });
+  write([data = std::move(data)](IncomingCopy &copy) {
+    return copy.write(data) ? std::nullopt : std::optional(TransferError::CannotWrite);
   });
+  return true;
+}
+
+bool FileChannel::handleEndOfFile()
+{
+  uint32_t id = 0;
+  std::string digest;
+  if (!ProtocolUtil::readf(m_stream.get(), kMsgEndOfFile + 4, &id, &digest)) {
+    return false;
+  }
+  if (m_incoming == nullptr || m_incoming->id != id) {
+    return true;
+  }
+  auto &remaining = m_incoming->remaining;
+  if (!m_incoming->ready || m_incoming->finishing || m_incoming->window.isFull() || remaining.empty() ||
+      remaining.front() != 0) {
+    return false;
+  }
+  remaining.pop_front();
+  m_incoming->window.add(0);
+
+  write([digest](IncomingCopy &copy) { return copy.endFile(digest); });
   return true;
 }
 
 bool FileChannel::handleEnd()
 {
   uint32_t id = 0;
-  std::string digest;
-  if (!ProtocolUtil::readf(m_stream.get(), kMsgEnd + 4, &id, &digest)) {
+  if (!ProtocolUtil::readf(m_stream.get(), kMsgEnd + 4, &id)) {
     return false;
   }
   if (m_incoming == nullptr || m_incoming->id != id) {
     return true;
   }
-  if (!m_incoming->ready || m_incoming->finishing || m_incoming->remaining != 0) {
+  if (!m_incoming->ready || m_incoming->finishing || !m_incoming->remaining.empty()) {
     return false;
   }
   m_incoming->finishing = true;
 
-  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), file = m_incoming->file, digest] {
-    const auto path = file->finish(digest);
-    worker.runInEventLoop([this, alive, file, path] {
-      if (alive.expired() || m_incoming == nullptr || m_incoming->file != file) {
+  m_worker.run([this, &worker = m_worker, alive = std::weak_ptr(m_alive), copy = m_incoming->copy] {
+    const auto paths = copy->finish();
+    worker.runInEventLoop([this, &worker, alive, copy, paths] {
+      if (alive.expired() || m_incoming == nullptr || m_incoming->copy != copy) {
+        // nobody is going to paste them any more
+        worker.run([paths] { removeReceivedFiles(paths); });
         return;
       }
-      if (!path.has_value()) {
-        rejectIncoming();
+      if (paths.empty()) {
+        rejectIncoming(TransferError::CannotWrite);
         return;
       }
-      LOG_INFO("received the file, its SHA-256 matches");
+      LOG_INFO("received the files, their SHA-256 match");
       ProtocolUtil::writef(m_stream.get(), kMsgDone, m_incoming->id);
+      const auto status = m_incoming->status;
       m_incoming.reset();
-      m_received(path->toStdString());
+      m_config.received(paths, status);
     });
   });
   return true;
@@ -368,55 +510,68 @@ bool FileChannel::handleMessage(const uint8_t *code)
   if (isMessage(code, kMsgChunk)) {
     return handleChunk();
   }
+  if (isMessage(code, kMsgEndOfFile)) {
+    return handleEndOfFile();
+  }
   if (isMessage(code, kMsgEnd)) {
     return handleEnd();
   }
+  if (isMessage(code, kMsgConfirm)) {
+    return handleConfirmation();
+  }
 
   uint32_t id = 0;
-  if (isMessage(code, kMsgConfirm)) {
-    uint32_t confirmed = 0;
-    if (!ProtocolUtil::readf(m_stream.get(), kMsgConfirm + 4, &id, &confirmed)) {
+  if (isMessage(code, kMsgAccept)) {
+    if (!ProtocolUtil::readf(m_stream.get(), kMsgAccept + 4, &id)) {
       return false;
     }
     if (m_outgoing != nullptr && m_outgoing->id == id) {
-      if (confirmed < m_outgoing->confirmed || confirmed > m_outgoing->sent) {
-        return false;
-      }
-      m_outgoing->confirmed = confirmed;
-      readNextChunk();
-    }
-    return true;
-  }
-
-  // the rest only have the id
-  if (!ProtocolUtil::readf(m_stream.get(), "%4i", &id)) {
-    return false;
-  }
-  if (isMessage(code, kMsgAccept)) {
-    if (m_outgoing != nullptr && m_outgoing->id == id) {
       m_outgoing->accepted = true;
-      readNextChunk();
+      readNext();
     }
     return true;
   }
   if (isMessage(code, kMsgDone)) {
+    if (!ProtocolUtil::readf(m_stream.get(), kMsgDone + 4, &id)) {
+      return false;
+    }
     if (m_outgoing != nullptr && m_outgoing->id == id) {
-      LOG_INFO("the other computer received the file");
-      m_outgoing.reset();
+      LOG_INFO("the other computer received the files");
+      const auto outgoing = std::move(m_outgoing);
+      outgoing->status.state = deskflow::core::FileTransferState::Finished;
+      outgoing->status.doneBytes = outgoing->status.totalBytes;
+      report(outgoing->status);
     }
     return true;
   }
+
+  uint8_t reason = 0;
   if (isMessage(code, kMsgReject)) {
+    if (!ProtocolUtil::readf(m_stream.get(), kMsgReject + 4, &id, &reason)) {
+      return false;
+    }
     if (m_outgoing != nullptr && m_outgoing->id == id) {
-      LOG_WARN("the other computer did not accept the file");
-      m_outgoing.reset();
+      LOG_WARN("the other computer did not accept the files, reason=%u", reason);
+      const auto outgoing = std::move(m_outgoing);
+      outgoing->copy->cancel();
+      reportFailure(outgoing->status, toError(reason));
     }
     return true;
   }
   if (isMessage(code, kMsgCancel)) {
+    if (!ProtocolUtil::readf(m_stream.get(), kMsgCancel + 4, &id, &reason)) {
+      return false;
+    }
     if (m_incoming != nullptr && m_incoming->id == id) {
-      LOG_INFO("the other computer stopped sending the file");
+      LOG_INFO("the other computer stopped sending the files, reason=%u", reason);
+      reportFailure(m_incoming->status, toError(reason));
       discardIncoming();
+    } else if (toError(reason) != TransferError::Replaced && toError(reason) != TransferError::Cancelled) {
+      // the user came here to paste them
+      LOG_INFO("the other computer cannot send the files, reason=%u", reason);
+      TransferStatus status;
+      status.receiving = true;
+      reportFailure(status, toError(reason));
     }
     return true;
   }

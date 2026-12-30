@@ -239,6 +239,9 @@ enum class EventTypes : uint32_t
   /// This event is sent when the file transfer worker has something to run in the event loop.
   FileTransferTask,
 
+  /// This event is sent when the user wants to stop the file transfer.
+  FileTransferCancel,
+
   /// Start libei
   EIConnected,
 

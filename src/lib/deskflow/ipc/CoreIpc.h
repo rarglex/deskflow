@@ -11,4 +11,11 @@
 #include <QString>
 
 void ipcSendToClient(const QString &command, const QString &args = "");
+
+//! Like ipcSendToClient(), but the message is lost if there is no client
+/*!
+For what makes no sense later, and could pile up.
+*/
+void ipcSendIfConnected(const QString &command, const QString &args);
+
 void ipcSendConnectionState(deskflow::core::ConnectionState state);

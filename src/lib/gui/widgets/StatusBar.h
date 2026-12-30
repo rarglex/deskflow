@@ -12,6 +12,7 @@
 
 class QPushButton;
 class QLabel;
+class QProgressBar;
 
 using ProcessState = deskflow::core::ProcessState;
 using ConnectionState = deskflow::core::ConnectionState;
@@ -32,9 +33,14 @@ public:
   void setBtnFingerprintVisible(bool visible);
   void updateFound(const QString &version);
 
+  //! Shown instead of the status until hideFileTransfer()
+  void showFileTransfer(const QString &text, int percent);
+  void hideFileTransfer();
+
 Q_SIGNALS:
   void requestShowMyFingerprints();
   void requestUpdateVersion();
+  void requestCancelFileTransfer();
 
 protected:
   void changeEvent(QEvent *e) override;
@@ -45,6 +51,8 @@ private:
   QPushButton *m_btnFingerprint = nullptr;
   QLabel *m_lblSecurityIcon = nullptr;
   QLabel *m_lblStatus = nullptr;
+  QProgressBar *m_fileTransferProgress = nullptr;
+  QPushButton *m_btnCancelFileTransfer = nullptr;
   QPushButton *m_btnUpdate = nullptr;
   bool m_encrypted = false;
   QString m_securityLevel;

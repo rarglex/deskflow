@@ -75,13 +75,13 @@ private:
   void handleConnected();
   void handleConnectionFailed(const Event &event);
   void handleHello();
-  void handleReceived(const std::string &path);
   void fail();
   void retryLater();
   void closeStream();
   void startTimer(double seconds, void (ClientFileTransfer::*handler)());
   void stopTimer();
   void request();
+  void cancelByUser();
 
   IEventQueue *m_events;
   deskflow::Computer *m_computer;

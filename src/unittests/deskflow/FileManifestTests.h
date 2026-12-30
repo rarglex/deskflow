@@ -19,4 +19,5 @@ private Q_SLOTS:
   void safeFileName_rejected();
   void windowsFileName_data();
   void windowsFileName();
+  void numberedFileName();
 };

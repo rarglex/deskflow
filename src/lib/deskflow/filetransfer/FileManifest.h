@@ -18,14 +18,28 @@ namespace deskflow::filetransfer {
 //! Most files accepted in one copy
 inline constexpr uint32_t kMaxManifestEntries = 10000;
 
-//! One file offered to the other computer
+//! Most directories that can be inside each other
+inline constexpr uint32_t kMaxDepth = 64;
+
+//! Longest list that fits in a message
+inline constexpr size_t kMaxManifestSize = 1024 * 1024;
+
+//! Parent of what is not inside a copied directory
+inline constexpr uint32_t kNoParent = 0xffffffff;
+
+//! One file or directory offered to the other computer
 /*!
-Only the name travels, never the path it has on the computer it came from.
+Only the name travels, never the path it has on the computer it came from. What is inside a copied
+directory says which one with its position in the list, so a path cannot be made up.
 */
 struct FileEntry
 {
   std::string name;
   uint64_t size = 0;
+  bool directory = false;
+
+  // always comes before its content
+  uint32_t parent = kNoParent;
 
   bool operator==(const FileEntry &) const = default;
 };
@@ -35,7 +49,8 @@ std::string encodeManifest(const std::vector<FileEntry> &entries);
 
 //! Parse a list of offered files
 /*!
-The data comes from the network. Returns nothing unless it is exactly well formed.
+The data comes from the network. Returns nothing unless it is exactly well formed, which includes
+that the sizes can be added and the parents are directories that came before.
 The names still have to go through safeFileName().
 */
 std::optional<std::vector<FileEntry>> decodeManifest(const std::string &data);
@@ -53,5 +68,8 @@ std::optional<QString> safeFileName(const std::string &name);
 extension.
 */
 QString windowsFileName(const QString &name, qsizetype maxLength);
+
+//! Add a number to a file name, before the extension
+QString numberedFileName(const QString &name, int number);
 
 } // namespace deskflow::filetransfer

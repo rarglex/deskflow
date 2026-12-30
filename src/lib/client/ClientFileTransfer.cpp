@@ -41,11 +41,23 @@ ClientFileTransfer::ClientFileTransfer(
       m_clearClipboard(std::move(clearClipboard)),
       m_retryDelay(kFirstRetryDelay)
 {
+  m_events->addHandler(EventTypes::FileTransferCancel, m_events->getSystemTarget(), [this](const auto &) {
+    cancelByUser();
+  });
 }
 
 ClientFileTransfer::~ClientFileTransfer()
 {
+  m_events->removeHandler(EventTypes::FileTransferCancel, m_events->getSystemTarget());
   disconnect();
+}
+
+void ClientFileTransfer::cancelByUser()
+{
+  if (m_channel != nullptr) {
+    m_channel->cancelSending(deskflow::filetransfer::TransferError::Cancelled);
+    m_channel->cancelReceiving(deskflow::filetransfer::TransferError::Cancelled);
+  }
 }
 
 bool ClientFileTransfer::isAvailable() const
@@ -158,13 +170,11 @@ void ClientFileTransfer::sendCopiedFiles()
   if (!noticed) {
     m_clearClipboard();
   }
-  if (files.size() > 1) {
-    LOG_WARN("not sending %zu copied items, only one file at a time is supported", files.size());
-  } else if (m_channel == nullptr) {
-    LOG_WARN("not sending the copied file, there is no connection for files now");
+  if (m_channel == nullptr) {
+    LOG_WARN("not sending the copied files, there is no connection for files now");
     m_sentVersion.reset();
   } else {
-    m_channel->send(files.front());
+    m_channel->send(files);
   }
 }
 
@@ -201,18 +211,17 @@ void ClientFileTransfer::handleHello()
   // what we sent through the previous connection may not have arrived
   m_sentVersion.reset();
   m_events->removeHandlers(m_stream->getEventTarget());
-  m_channel = std::make_unique<FileChannel>(
-      m_events, *m_worker, std::move(m_stream), [this](const auto &path) { handleReceived(path); },
-      [this] {
-        m_channel.reset();
-        retryLater();
-      }
-  );
-}
-
-void ClientFileTransfer::handleReceived(const std::string &path)
-{
-  deskflow::filetransfer::offerReceivedFile(*m_computer, *m_worker, path);
+  FileChannel::Config config;
+  config.received = [this](const auto &paths, const auto &status) {
+    offerReceivedFiles(*m_computer, *m_worker, paths, status);
+  };
+  config.closed = [this] {
+    m_channel.reset();
+    retryLater();
+  };
+  config.status = showStatus;
+  config.maxSize = maxTransferSize();
+  m_channel = std::make_unique<FileChannel>(m_events, *m_worker, std::move(m_stream), std::move(config));
 }
 
 void ClientFileTransfer::fail()

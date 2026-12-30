@@ -10,6 +10,7 @@
 
 #include <QEvent>
 #include <QLabel>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QTimer>
 
@@ -18,6 +19,8 @@ StatusBar::StatusBar(QWidget *parent)
       m_btnFingerprint{new QPushButton(this)},
       m_lblSecurityIcon{new QLabel(this)},
       m_lblStatus{new QLabel(this)},
+      m_fileTransferProgress{new QProgressBar(this)},
+      m_btnCancelFileTransfer{new QPushButton(this)},
       m_btnUpdate{new QPushButton(this)},
       m_retryTimer{new QTimer(this)}
 {
@@ -47,6 +50,18 @@ StatusBar::StatusBar(QWidget *parent)
   m_btnUpdate->setFixedHeight(btnHeight);
   m_btnUpdate->setIconSize(iconSize);
   insertPermanentWidget(3, m_btnUpdate);
+
+  m_fileTransferProgress->setAlignment(Qt::AlignCenter);
+  m_fileTransferProgress->setFixedHeight(btnHeight);
+  insertPermanentWidget(4, m_fileTransferProgress, 1);
+
+  m_btnCancelFileTransfer->setFlat(true);
+  m_btnCancelFileTransfer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
+  m_btnCancelFileTransfer->setFixedSize(btnSize);
+  m_btnCancelFileTransfer->setIconSize(iconSize);
+  insertPermanentWidget(5, m_btnCancelFileTransfer);
+  connect(m_btnCancelFileTransfer, &QPushButton::clicked, this, &StatusBar::requestCancelFileTransfer);
+  hideFileTransfer();
   connect(m_btnUpdate, &QPushButton::clicked, this, &StatusBar::requestUpdateVersion);
 
   m_retryTimer->setInterval(1000);
@@ -169,6 +184,22 @@ void StatusBar::updateFound(const QString &version)
   m_btnUpdate->setToolTip(tr("A new version v%1 is available").arg(version));
 }
 
+void StatusBar::showFileTransfer(const QString &text, int percent)
+{
+  m_fileTransferProgress->setFormat(QStringLiteral("%1 (%p%)").arg(text));
+  m_fileTransferProgress->setValue(percent);
+  m_lblStatus->setVisible(false);
+  m_fileTransferProgress->setVisible(true);
+  m_btnCancelFileTransfer->setVisible(true);
+}
+
+void StatusBar::hideFileTransfer()
+{
+  m_fileTransferProgress->setVisible(false);
+  m_btnCancelFileTransfer->setVisible(false);
+  m_lblStatus->setVisible(true);
+}
+
 void StatusBar::changeEvent(QEvent *e)
 {
   QStatusBar::changeEvent(e);
@@ -180,6 +211,7 @@ void StatusBar::updateText()
 {
   m_btnFingerprint->setToolTip(tr("View local fingerprint"));
   m_btnUpdate->setText(tr("Update available"));
+  m_btnCancelFileTransfer->setToolTip(tr("Cancel the copy of files"));
   setSecurityLevel(m_securityLevel);
 }
 

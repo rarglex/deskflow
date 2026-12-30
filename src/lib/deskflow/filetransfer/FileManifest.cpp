@@ -15,14 +15,14 @@ namespace deskflow::filetransfer {
 
 namespace {
 
-// leaves room for entry types that do not exist yet, such as directories
 constexpr uint8_t kEntryFile = 0;
+constexpr uint8_t kEntryDirectory = 1;
 
 // longest file name on the file systems we write to, in bytes
 constexpr size_t kMaxNameLength = 255;
 
-// type, size and name length
-constexpr size_t kMinEntryLength = 1 + 8 + 4;
+// type, parent, size and name length
+constexpr size_t kMinEntryLength = 1 + 4 + 8 + 4;
 
 void appendInt(std::string &data, uint64_t value, int bytes)
 {
@@ -77,7 +77,8 @@ std::string encodeManifest(const std::vector<FileEntry> &entries)
   std::string data;
   appendInt(data, entries.size(), 4);
   for (const auto &entry : entries) {
-    appendInt(data, kEntryFile, 1);
+    appendInt(data, entry.directory ? kEntryDirectory : kEntryFile, 1);
+    appendInt(data, entry.parent, 4);
     appendInt(data, entry.size, 8);
     appendInt(data, entry.name.size(), 4);
     data += entry.name;
@@ -98,14 +99,34 @@ std::optional<std::vector<FileEntry>> decodeManifest(const std::string &data)
 
   std::vector<FileEntry> entries;
   entries.reserve(count);
+  std::vector<uint32_t> depths;
+  depths.reserve(count);
+  uint64_t totalSize = 0;
   for (uint64_t i = 0; i < count; ++i) {
     uint64_t type = 0;
+    uint64_t parent = 0;
     uint64_t nameLength = 0;
     FileEntry entry;
-    if (!reader.readInt(type, 1) || type != kEntryFile || !reader.readInt(entry.size, 8) ||
-        !reader.readInt(nameLength, 4) || nameLength > kMaxNameLength || !reader.readString(entry.name, nameLength)) {
+    if (!reader.readInt(type, 1) || type > kEntryDirectory || !reader.readInt(parent, 4) ||
+        !reader.readInt(entry.size, 8) || !reader.readInt(nameLength, 4) || nameLength > kMaxNameLength ||
+        !reader.readString(entry.name, nameLength)) {
       return std::nullopt;
     }
+    entry.directory = type == kEntryDirectory;
+    entry.parent = static_cast<uint32_t>(parent);
+
+    uint32_t depth = 0;
+    if (entry.parent != kNoParent) {
+      if (parent >= i || !entries[parent].directory) {
+        return std::nullopt;
+      }
+      depth = depths[parent] + 1;
+    }
+    if (depth > kMaxDepth || (entry.directory && entry.size != 0) || entry.size > UINT64_MAX - totalSize) {
+      return std::nullopt;
+    }
+    totalSize += entry.size;
+    depths.push_back(depth);
     entries.push_back(std::move(entry));
   }
 
@@ -177,6 +198,15 @@ QString windowsFileName(const QString &name, qsizetype maxLength)
     result.remove(ignoredEnd);
   }
   return result;
+}
+
+QString numberedFileName(const QString &name, int number)
+{
+  auto dot = name.lastIndexOf(u'.');
+  if (dot <= 0) {
+    dot = name.size();
+  }
+  return QStringLiteral("%1 (%2)%3").arg(name.left(dot), QString::number(number), name.mid(dot));
 }
 
 } // namespace deskflow::filetransfer

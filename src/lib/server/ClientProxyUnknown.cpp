@@ -216,7 +216,11 @@ void ClientProxyUnknown::handleData()
     if (protocolName == deskflow::filetransfer::kHelloName) {
       const auto token = std::exchange(name, "<files>");
       removeHandlers();
-      if (major != deskflow::filetransfer::kVersion || !m_server->adoptFileStream(token, m_stream)) {
+      if (major != deskflow::filetransfer::kVersion) {
+        LOG_WARN("cannot copy files with this client, install the same version on both computers");
+        throw BadClientException();
+      }
+      if (!m_server->adoptFileStream(token, m_stream)) {
         throw BadClientException();
       }
 

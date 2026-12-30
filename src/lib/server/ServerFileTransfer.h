@@ -77,7 +77,11 @@ public:
   void sendTo(BaseClientProxy *client);
 
 private:
-  void handleReceived(const BaseClientProxy *client, const std::string &path);
+  void handleReceived(
+      const BaseClientProxy *client, const std::vector<std::string> &paths,
+      const deskflow::filetransfer::TransferStatus &status
+  );
+  void cancelByUser();
   void handleHiddenFiles(BaseClientProxy *client, uint64_t request, const std::vector<std::string> &files);
   void send(BaseClientProxy *client, const std::vector<std::string> &files);
   void warnNotConnected(const BaseClientProxy *client);

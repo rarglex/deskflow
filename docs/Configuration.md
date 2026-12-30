@@ -67,7 +67,8 @@ This section contains general options it will begin with `[core]`
 |:--------------|:-----------:|:-----------|
 | coreMode      | `0` or `1` or `2` | The mode to start in 0: None, 1: Client, 2: Server [default: 0]|
 | display       |  int              | The XWindow display to use [default: autodetected] |
-| fileClipboard | `true` or `false` | Copy and paste files between computers. Needs TLS and checked fingerprints on the server. Only between Windows and X11 computers, one file of up to 10 MB [default: true] |
+| fileClipboard | `true` or `false` | Copy and paste files between computers. Needs TLS and checked fingerprints on the server. Only between Windows and X11 computers [default: true] |
+| fileClipboardLimit | int          | Most gigabytes to send or accept in one copy of files. The lowest limit of the two computers applies [default: 6] |
 | interface     | IP Address        | Preferred IP to use for network communication. By default the server board casts on any available address |
 | lastVersion   | M.m.p.t           | The version last run used for checking for updates |
 | port          | port #            | Port to use when connecting [default: 24800 |
@@ -98,6 +99,7 @@ This section contains options used by the GUI it will begin with `[gui]`
 
 |Option                          | Valid Values      |Description|
 |:-------------------------------|:-----------------:|:-----------|
+| fileClipboardNotices           | `true` or `false` | Show notifications about copied files [default: true] |
 | autoHide                       | `true` or `false` | When true the app will hide itself on start up [default: false] |
 | enableUpdateCheck              | `true` or `false` | When true check the update URL to see if a new version was released on start up [default: false] |
 | closeReminder                  | `true` or `false` | Used to track if we have shown the reminder that when you close the app it remain running in the background  [default: true]|

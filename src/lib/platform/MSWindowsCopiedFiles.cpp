@@ -22,7 +22,7 @@ namespace deskflow::platform {
 namespace {
 
 constexpr ULONGLONG kProcessTimeoutMs = 3000;
-constexpr size_t kMaxOutputSize = 1024 * 1024;
+constexpr size_t kMaxOutputSize = 16 * 1024 * 1024;
 
 struct HandleCloser
 {

@@ -21,6 +21,20 @@ void ipcSendToClient(const QString &command, const QString &args)
   );
 }
 
+void ipcSendIfConnected(const QString &command, const QString &args)
+{
+  auto &server = deskflow::core::ipc::CoreIpcServer::instance();
+  QMetaObject::invokeMethod(
+      &server,
+      [&server, command, args] {
+        if (server.hasClients()) {
+          server.broadcastCommand(command, args);
+        }
+      },
+      Qt::QueuedConnection
+  );
+}
+
 void ipcSendConnectionState(deskflow::core::ConnectionState state)
 {
   const auto metaEnum = QMetaEnum::fromType<deskflow::core::ConnectionState>();

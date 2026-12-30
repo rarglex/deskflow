@@ -131,6 +131,11 @@ int main(int argc, char **argv)
   QObject::connect(
       ipcServer, &deskflow::core::ipc::IpcServer::stopProcessRequested, coreApp, &App::quit, Qt::DirectConnection
   );
+  QObject::connect(
+      ipcServer, &deskflow::core::ipc::IpcServer::cancelFileTransferRequested, coreApp,
+      [&events] { events.addEvent(Event(EventTypes::FileTransferCancel, events.getSystemTarget())); },
+      Qt::DirectConnection
+  );
   ipcServer->listen();
 
   QThread coreThread;

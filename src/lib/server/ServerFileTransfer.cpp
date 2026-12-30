@@ -6,6 +6,7 @@
 
 #include "server/ServerFileTransfer.h"
 
+#include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "common/Settings.h"
 #include "deskflow/Computer.h"
@@ -36,9 +37,25 @@ ServerFileTransfer::ServerFileTransfer(
   if (!isAvailable()) {
     LOG_INFO("copying files is off, it needs TLS, client certificates and the setting core/fileClipboard");
   }
+  m_events->addHandler(EventTypes::FileTransferCancel, m_events->getSystemTarget(), [this](const auto &) {
+    cancelByUser();
+  });
 }
 
-ServerFileTransfer::~ServerFileTransfer() = default;
+ServerFileTransfer::~ServerFileTransfer()
+{
+  m_events->removeHandler(EventTypes::FileTransferCancel, m_events->getSystemTarget());
+}
+
+void ServerFileTransfer::cancelByUser()
+{
+  for (auto &[client, peer] : m_peers) {
+    if (peer.channel != nullptr) {
+      peer.channel->cancelSending(deskflow::filetransfer::TransferError::Cancelled);
+      peer.channel->cancelReceiving(deskflow::filetransfer::TransferError::Cancelled);
+    }
+  }
+}
 
 bool ServerFileTransfer::isAvailable()
 {
@@ -83,13 +100,17 @@ bool ServerFileTransfer::adoptStream(const std::string &token, deskflow::IStream
       }
     }
     LOG_INFO("client \"%s\" can receive files", client->getName().c_str());
-    FileChannel::ReceivedHandler received;
+    FileChannel::Config config;
     if (m_computer->canPasteFiles()) {
-      received = [this, client](const auto &path) { handleReceived(client, path); };
+      config.received = [this, client](const auto &paths, const auto &status) {
+        handleReceived(client, paths, status);
+      };
     }
+    config.closed = [&peer] { peer.channel.reset(); };
+    config.status = deskflow::filetransfer::showStatus;
+    config.maxSize = deskflow::filetransfer::maxTransferSize();
     peer.channel = std::make_unique<FileChannel>(
-        m_events, *m_worker, std::unique_ptr<deskflow::IStream>(stream), std::move(received),
-        [&peer] { peer.channel.reset(); }
+        m_events, *m_worker, std::unique_ptr<deskflow::IStream>(stream), std::move(config)
     );
     peer.sentVersion.reset();
     peer.request = 0;
@@ -104,13 +125,16 @@ void ServerFileTransfer::removeClient(const BaseClientProxy *client)
   m_peers.erase(client);
 }
 
-void ServerFileTransfer::handleReceived(const BaseClientProxy *client, const std::string &path)
+void ServerFileTransfer::handleReceived(
+    const BaseClientProxy *client, const std::vector<std::string> &paths,
+    const deskflow::filetransfer::TransferStatus &status
+)
 {
-  if (!m_acceptFiles(client)) {
-    LOG_INFO("not using the received file, something else was copied after it");
-    return;
+  if (m_acceptFiles(client)) {
+    deskflow::filetransfer::offerReceivedFiles(*m_computer, *m_worker, paths, status);
+  } else {
+    deskflow::filetransfer::dropReceivedFiles(*m_worker, paths, status);
   }
-  deskflow::filetransfer::offerReceivedFile(*m_computer, *m_worker, path);
 }
 
 void ServerFileTransfer::clipboardGrabbed(const BaseClientProxy *grabber)
@@ -187,11 +211,7 @@ void ServerFileTransfer::handleHiddenFiles(
 void ServerFileTransfer::send(BaseClientProxy *client, const std::vector<std::string> &files)
 {
   m_clearClipboard(client);
-  if (files.size() > 1) {
-    LOG_WARN("not sending %zu copied items, only one file at a time is supported", files.size());
-    return;
-  }
-  m_peers.at(client).channel->send(files.front());
+  m_peers.at(client).channel->send(files);
 }
 
 void ServerFileTransfer::warnNotConnected(const BaseClientProxy *client)
@@ -202,6 +222,6 @@ void ServerFileTransfer::warnNotConnected(const BaseClientProxy *client)
   const auto files = m_computer->getClipboardFiles();
   m_warnedVersion = m_computer->getClipboardVersion();
   if (!files.empty()) {
-    LOG_WARN("not sending the copied file, client \"%s\" cannot receive files now", client->getName().c_str());
+    LOG_WARN("not sending the copied files, client \"%s\" cannot receive files now", client->getName().c_str());
   }
 }
