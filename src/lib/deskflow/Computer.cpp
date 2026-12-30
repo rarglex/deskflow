@@ -219,6 +219,16 @@ bool Computer::setClipboardFiles(const std::vector<std::string> &paths)
   return m_computer->setClipboardFiles(paths);
 }
 
+std::function<bool()> Computer::getClipboardFilesWriter(const std::vector<std::string> &paths) const
+{
+  return m_computer->getClipboardFilesWriter(paths);
+}
+
+std::function<std::optional<std::vector<std::string>>()> Computer::getOfferedFilesReader() const
+{
+  return m_computer->getOfferedFilesReader();
+}
+
 std::vector<std::string> Computer::getClipboardFiles() const
 {
   return m_computer->getClipboardFiles();

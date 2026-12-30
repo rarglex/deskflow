@@ -67,7 +67,7 @@ This section contains general options it will begin with `[core]`
 |:--------------|:-----------:|:-----------|
 | coreMode      | `0` or `1` or `2` | The mode to start in 0: None, 1: Client, 2: Server [default: 0]|
 | display       |  int              | The XWindow display to use [default: autodetected] |
-| fileClipboard | `true` or `false` | Copy and paste files between computers. Needs TLS and checked fingerprints on the server. Only from a Windows or X11 server to an X11 client, one file of up to 10 MB [default: true] |
+| fileClipboard | `true` or `false` | Copy and paste files between computers. Needs TLS and checked fingerprints on the server. Only between Windows and X11 computers, one file of up to 10 MB [default: true] |
 | interface     | IP Address        | Preferred IP to use for network communication. By default the server board casts on any available address |
 | lastVersion   | M.m.p.t           | The version last run used for checking for updates |
 | port          | port #            | Port to use when connecting [default: 24800 |

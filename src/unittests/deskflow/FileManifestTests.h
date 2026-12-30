@@ -17,4 +17,6 @@ private Q_SLOTS:
   void safeFileName_accepted();
   void safeFileName_rejected_data();
   void safeFileName_rejected();
+  void windowsFileName_data();
+  void windowsFileName();
 };

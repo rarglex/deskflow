@@ -87,6 +87,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileManifest.h
   filetransfer/FileWorker.cpp
   filetransfer/FileWorker.h
+  filetransfer/PasteFiles.cpp
+  filetransfer/PasteFiles.h
   filetransfer/ScopedUserIdentity.cpp
   filetransfer/ScopedUserIdentity.h
   ipc/IpcServer.cpp

@@ -59,6 +59,7 @@ void FileManifestTests::safeFileName_accepted_data()
   QTest::newRow("three dots") << QByteArray("...") << QStringLiteral("...");
   QTest::newRow("colon") << QByteArray("10:30.txt") << QStringLiteral("10:30.txt");
   QTest::newRow("line break") << QByteArray("a\nb") << QStringLiteral("a_b");
+  QTest::newRow("backwards") << QByteArray("a\xe2\x80\xaetxt.exe") << QStringLiteral("a_txt.exe");
 }
 
 void FileManifestTests::safeFileName_accepted()
@@ -98,6 +99,41 @@ void FileManifestTests::safeFileName_rejected()
 {
   QFETCH(QByteArray, name);
   QVERIFY(!safeFileName(name.toStdString()).has_value());
+}
+
+void FileManifestTests::windowsFileName_data()
+{
+  QTest::addColumn<QString>("name");
+  QTest::addColumn<QString>("expected");
+
+  const auto row = [](const char *title, const QString &name, const QString &expected) {
+    QTest::newRow(title) << name << expected;
+  };
+  row("plain", QStringLiteral("report.txt"), QStringLiteral("report.txt"));
+  row("unicode", QStringLiteral("año ñandú 😀.txt"), QStringLiteral("año ñandú 😀.txt"));
+  row("not allowed", QStringLiteral("10:30 \"a\"<b>|c?*.txt"), QStringLiteral("10_30 _a__b__c__.txt"));
+  row("stream", QStringLiteral("file.txt:hidden"), QStringLiteral("file.txt_hidden"));
+  row("separators", QStringLiteral("..\\a/b"), QStringLiteral(".._a_b"));
+  row("dot at the end", QStringLiteral("report. ."), QStringLiteral("report"));
+  row("only dots", QStringLiteral("..."), QStringLiteral("_"));
+  row("hidden", QStringLiteral(".profile"), QStringLiteral(".profile"));
+  row("device", QStringLiteral("CON"), QStringLiteral("_CON"));
+  row("device in lower case", QStringLiteral("nul.tar.gz"), QStringLiteral("_nul.tar.gz"));
+  row("device with a space", QStringLiteral("com1 .txt"), QStringLiteral("_com1 .txt"));
+  row("device with superscript", QStringLiteral("LPT\u00b2"), QStringLiteral("_LPT\u00b2"));
+  row("device after trimming", QStringLiteral("aux."), QStringLiteral("_aux"));
+  row("not a device", QStringLiteral("console.txt"), QStringLiteral("console.txt"));
+  row("long", QString(60, u'a') + QStringLiteral(".txt"), QString(46, u'a') + QStringLiteral(".txt"));
+  row("long without extension", QString(60, u'a'), QString(50, u'a'));
+  row("long extension", QStringLiteral("a.") + QString(60, u'b'), QStringLiteral("a.") + QString(48, u'b'));
+  row("long with emoji", QString(45, u'a') + QStringLiteral("😀😀.txt"), QString(45, u'a') + QStringLiteral(".txt"));
+}
+
+void FileManifestTests::windowsFileName()
+{
+  QFETCH(QString, name);
+  QFETCH(QString, expected);
+  QCOMPARE(deskflow::filetransfer::windowsFileName(name, 50), expected);
 }
 
 QTEST_GUILESS_MAIN(FileManifestTests)

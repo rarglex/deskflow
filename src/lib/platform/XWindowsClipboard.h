@@ -317,6 +317,9 @@ private:
   bool m_added[static_cast<int>(IClipboard::Format::TotalFormats)];
   std::string m_data[static_cast<int>(IClipboard::Format::TotalFormats)];
 
+  // same as getFiles(), with the mutex locked
+  std::vector<std::string> readFiles() const;
+
   // the added files, in the formats of the targets below
   std::string m_uriList;
   std::string m_gnomeFiles;

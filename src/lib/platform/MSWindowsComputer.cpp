@@ -75,6 +75,20 @@
 #define PBT_APMRESUMEAUTOMATIC 0x0012
 #endif
 
+namespace {
+
+std::vector<std::string> readClipboardFilesAsUser(DWORD &error)
+{
+  const deskflow::filetransfer::UserToken token;
+  if (token.get() == nullptr) {
+    error = ERROR_NO_TOKEN;
+    return {};
+  }
+  return deskflow::platform::readCopiedFilesFromProcess(token.get(), error);
+}
+
+} // namespace
+
 //
 // MSWindowsComputer
 //
@@ -355,7 +369,7 @@ void MSWindowsComputer::checkClipboards()
   // next reboot we do this double check.  clipboard ownership
   // won't be reflected on other computers until we leave but at
   // least the clipboard itself will work.
-  if (m_ownClipboard && !MSWindowsClipboard::isOwnedByDeskflow()) {
+  if (m_ownClipboard && !isClipboardOurs()) {
     LOG_DEBUG("clipboard changed: lost ownership and no notification received");
     m_ownClipboard = false;
     sendClipboardEvent(EventTypes::ClipboardGrabbed, kClipboardClipboard);
@@ -480,32 +494,14 @@ std::vector<std::string> MSWindowsComputer::getClipboardFiles() const
 
 std::function<std::vector<std::string>()> MSWindowsComputer::getHiddenClipboardFilesReader() const
 {
-  using deskflow::filetransfer::UserToken;
-
-  if (!UserToken::isNeeded() || MSWindowsClipboard::isOwnedByDeskflow() || IsClipboardFormatAvailable(CF_UNICODETEXT) ||
-      IsClipboardFormatAvailable(CF_DIB)) {
+  if (!deskflow::filetransfer::UserToken::isNeeded() || isClipboardOurs() ||
+      IsClipboardFormatAvailable(CF_UNICODETEXT) || IsClipboardFormatAvailable(CF_DIB)) {
     return {};
   }
 
   return [] {
-    std::vector<std::string> files;
-    const UserToken token;
-    if (token.get() == nullptr) {
-      return files;
-    }
-
-    std::wstring core(MAX_PATH, L'\0');
-    DWORD length = GetModuleFileNameW(nullptr, core.data(), static_cast<DWORD>(core.size()));
-    while (length == core.size()) {
-      core.resize(core.size() * 2);
-      length = GetModuleFileNameW(nullptr, core.data(), static_cast<DWORD>(core.size()));
-    }
-    core.resize(length);
-
-    const std::string argument = deskflow::platform::kPrintCopiedFilesArg;
-    const auto command = L"\"" + core + L"\" " + std::wstring(argument.begin(), argument.end());
     DWORD error = ERROR_SUCCESS;
-    files = deskflow::platform::readCopiedFilesFromProcess(token.get(), command, error);
+    auto files = readClipboardFilesAsUser(error);
     if (error != ERROR_SUCCESS) {
       LOG_WARN("cannot start a process to get the copied files, error=%lu", error);
       const deskflow::filetransfer::ScopedUserIdentity identity;
@@ -519,6 +515,81 @@ std::function<std::vector<std::string>()> MSWindowsComputer::getHiddenClipboardF
     }
     return files;
   };
+}
+
+std::function<std::optional<std::vector<std::string>>()> MSWindowsComputer::getOfferedFilesReader() const
+{
+  return []() -> std::optional<std::vector<std::string>> {
+    if (deskflow::filetransfer::UserToken::isNeeded()) {
+      DWORD error = ERROR_SUCCESS;
+      auto files = readClipboardFilesAsUser(error);
+      return error == ERROR_SUCCESS ? std::optional(std::move(files)) : std::nullopt;
+    }
+    if (!OpenClipboard(nullptr)) {
+      return std::nullopt;
+    }
+    auto files = deskflow::platform::copiedFilesOnOpenClipboard();
+    CloseClipboard();
+    return files;
+  };
+}
+
+bool MSWindowsComputer::canPasteFiles() const
+{
+  return true;
+}
+
+bool MSWindowsComputer::setClipboardFiles(const std::vector<std::string> &paths)
+{
+  std::vector<std::wstring> widePaths;
+  for (const auto &path : paths) {
+    widePaths.push_back(deskflow::platform::toWide(path));
+  }
+
+  MSWindowsClipboard clipboard(m_window);
+  if (!clipboard.open(0)) {
+    return false;
+  }
+  const bool ok = clipboard.empty() && deskflow::platform::addFilesToOpenClipboard(widePaths);
+  clipboard.close();
+  return ok;
+}
+
+std::function<bool()> MSWindowsComputer::getClipboardFilesWriter(const std::vector<std::string> &paths) const
+{
+  if (!deskflow::filetransfer::UserToken::isNeeded() || paths.empty()) {
+    return {};
+  }
+
+  // the user may not see files that we put there as SYSTEM, so do it with their identity
+  const auto &path = paths.front();
+  return [offered = m_offeredFiles, directory = path.substr(0, path.find_last_of("/\\")),
+          sequence = GetClipboardSequenceNumber()] {
+    const deskflow::filetransfer::UserToken token;
+    if (token.get() == nullptr) {
+      return false;
+    }
+
+    using namespace deskflow::platform;
+    const auto arguments = toWide(kOfferFilesArg) + L" \"" + toWide(directory) + L"\" " + std::to_wstring(sequence);
+    DWORD error = ERROR_SUCCESS;
+    offered->writing = true;
+    const auto output = runCoreAsUser(token.get(), arguments, error);
+    offered->sequence = error == ERROR_SUCCESS ? std::strtoul(output.c_str(), nullptr, 10) : 0;
+    offered->writing = false;
+    if (error != ERROR_SUCCESS) {
+      LOG_WARN("cannot offer the received files as the user, error=%lu", error);
+    }
+    return error == ERROR_SUCCESS;
+  };
+}
+
+bool MSWindowsComputer::isClipboardOurs() const
+{
+  // our mark may be hidden from us too if it was put there with the identity of the user
+  const DWORD offered = m_offeredFiles->sequence;
+  return MSWindowsClipboard::isOwnedByDeskflow() || m_offeredFiles->writing ||
+         (offered != 0 && offered == GetClipboardSequenceNumber());
 }
 
 uint64_t MSWindowsComputer::getClipboardVersion() const
@@ -1462,7 +1533,7 @@ void MSWindowsComputer::onClipboardChange()
 {
   // now notify client that somebody changed the clipboard (unless
   // we're the owner).
-  if (!MSWindowsClipboard::isOwnedByDeskflow()) {
+  if (!isClipboardOurs()) {
     if (m_ownClipboard) {
       LOG_DEBUG("clipboard changed: lost ownership");
       m_ownClipboard = false;

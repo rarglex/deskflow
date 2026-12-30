@@ -48,14 +48,24 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       m_config(&config),
       m_inputFilter(config.getInputFilter()),
       m_computer(computer),
-      m_events(events),
-      m_fileTransfer(std::make_unique<ServerFileTransfer>(events, computer, [](BaseClientProxy *client) {
-        // whatever could be pasted there until now is not what the user copied last.
-        // it is not dirty, or we would clear it again once the files are there.
-        client->grabClipboard(kClipboardClipboard);
-        client->setClipboardDirty(kClipboardClipboard, false);
-      }))
+      m_events(events)
 {
+  auto clearClipboard = [](BaseClientProxy *client) {
+    // whatever could be pasted there until now is not what the user copied last.
+    // it is not dirty, or we would clear it again once the files are there.
+    client->grabClipboard(kClipboardClipboard);
+    client->setClipboardDirty(kClipboardClipboard, false);
+  };
+  auto acceptFiles = [this](const BaseClientProxy *client) {
+    if (m_clipboards[kClipboardClipboard].m_clipboardOwner != getName(client)) {
+      return false;
+    }
+    // same as above
+    m_primaryClient->setClipboardDirty(kClipboardClipboard, false);
+    return true;
+  };
+  m_fileTransfer = std::make_unique<ServerFileTransfer>(events, computer, clearClipboard, acceptFiles);
+
   // must have a primary client and it must have a canonical name
   assert(m_primaryClient != nullptr);
   assert(config.isComputer(primaryClient->getName()));
@@ -1255,7 +1265,7 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
   clipboard.m_clipboardOwner = getName(grabber);
   clipboard.m_clipboardSeqNum = info->m_sequenceNumber;
   if (info->m_id == kClipboardClipboard) {
-    m_fileTransfer->clipboardGrabbed();
+    m_fileTransfer->clipboardGrabbed(grabber);
   }
 
   // clear the clipboard data (since it's not known at this point)

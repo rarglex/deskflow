@@ -20,8 +20,6 @@
 #if defined(Q_OS_WIN)
 #include "arch/win32/ArchMiscWindows.h"
 #include "platform/MSWindowsCopiedFiles.h"
-
-#include <cstring>
 #endif
 
 #include <QApplication>
@@ -74,8 +72,8 @@ int main(int argc, char **argv)
 {
 #if defined(Q_OS_WIN)
   // must be before anything that writes to the standard output
-  if (argc == 2 && std::strcmp(argv[1], deskflow::platform::kPrintCopiedFilesArg) == 0) {
-    return deskflow::platform::printCopiedFiles();
+  if (const auto result = deskflow::platform::runClipboardCommand(); result.has_value()) {
+    return *result;
   }
 
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));

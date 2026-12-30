@@ -12,7 +12,9 @@
 #include "platform/MSWindowsHook.h"
 #include "platform/MSWindowsPowerManager.h"
 
+#include <atomic>
 #include <map>
+#include <memory>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
@@ -115,6 +117,10 @@ public:
   std::vector<std::string> getClipboardFiles() const override;
   std::function<std::vector<std::string>()> getHiddenClipboardFilesReader() const override;
   uint64_t getClipboardVersion() const override;
+  bool canPasteFiles() const override;
+  bool setClipboardFiles(const std::vector<std::string> &paths) override;
+  std::function<bool()> getClipboardFilesWriter(const std::vector<std::string> &paths) const override;
+  std::function<std::optional<std::vector<std::string>>()> getOfferedFilesReader() const override;
   void checkClipboards() override;
   void openScreensaver(bool notify) override;
   void closeScreensaver() override;
@@ -308,6 +314,17 @@ private:
   HWND m_window = nullptr;
   DWORD m_clipboardSequenceNumber = 0;
   bool m_ownClipboard = false;
+
+  // files put on the clipboard by a process of the user, see getClipboardFilesWriter()
+  struct OfferedFiles
+  {
+    std::atomic<bool> writing = false;
+    std::atomic<DWORD> sequence = 0;
+  };
+  std::shared_ptr<OfferedFiles> m_offeredFiles = std::make_shared<OfferedFiles>();
+
+  // true if what is on the clipboard was put there by us
+  bool isClipboardOurs() const;
 
   // one desk per desktop and a cond var to communicate with it
   MSWindowsDesks *m_desks = nullptr;

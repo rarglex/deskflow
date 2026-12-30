@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace deskflow::filetransfer {
 
@@ -87,11 +88,12 @@ public:
   IncomingFile &operator=(IncomingFile const &) = delete;
   IncomingFile &operator=(IncomingFile &&) = delete;
 
-  //! Create the file below \p root
+  //! Create the file below \p requestedRoot
   /*!
-  \p name must come from safeFileName().
+  \p name must come from safeFileName(). The file can get a slightly different one, if the system
+  does not allow it. An empty \p requestedRoot means receivedFilesRoot().
   */
-  bool open(const QString &root, const QString &name, uint64_t size);
+  bool open(const QString &requestedRoot, const QString &name, uint64_t size);
 
   bool write(const std::string &data);
 
@@ -113,12 +115,15 @@ private:
 };
 
 //! Directory where received files are stored
+/*!
+It belongs to the logged in user, also when we run as a service. Empty if there is no user.
+*/
 QString receivedFilesRoot();
 
 //! Delete received files older than a day
 /*!
-Only touches directories created by IncomingFile.
+Only touches directories created by IncomingFile, and not the ones of the files in \p inUse.
 */
-void removeOldReceivedFiles(const QString &root);
+void removeOldReceivedFiles(const QString &root, const std::vector<std::string> &inUse = {});
 
 } // namespace deskflow::filetransfer

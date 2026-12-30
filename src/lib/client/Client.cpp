@@ -74,7 +74,9 @@ Client::Client(
     return socket;
   };
   auto requestToken = [this] { m_server->requestFileToken(); };
-  m_fileTransfer = std::make_unique<ClientFileTransfer>(m_events, m_computer, createSocket, requestToken);
+  auto clearClipboard = [this] { m_server->onGrabClipboard(kClipboardClipboard); };
+  m_fileTransfer =
+      std::make_unique<ClientFileTransfer>(m_events, m_computer, createSocket, requestToken, clearClipboard);
 
   // register suspend/resume event handlers
   m_events->addHandler(EventTypes::ComputerSuspend, getEventTarget(), [this](const auto &) { handleSuspend(); });
@@ -254,6 +256,9 @@ bool Client::leave()
       if (m_ownClipboard[id]) {
         sendClipboard(id);
       }
+    }
+    if (m_ownClipboard[kClipboardClipboard]) {
+      m_fileTransfer->sendCopiedFiles();
     }
   }
 
@@ -732,6 +737,9 @@ void Client::handleClipboardGrabbed(const Event &event)
   // otherwise we'll wait until we leave.
   if (!m_active) {
     sendClipboard(info->m_id);
+    if (info->m_id == kClipboardClipboard) {
+      m_fileTransfer->sendCopiedFiles();
+    }
   }
 }
 

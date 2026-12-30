@@ -62,7 +62,7 @@ public:
   */
   FileChannel(
       IEventQueue *events, FileWorker &worker, std::unique_ptr<IStream> stream, ReceivedHandler received,
-      ClosedHandler closed, const QString &receiveRoot = receivedFilesRoot()
+      ClosedHandler closed, const QString &receiveRoot = {}
   );
   FileChannel(FileChannel const &) = delete;
   FileChannel(FileChannel &&) = delete;

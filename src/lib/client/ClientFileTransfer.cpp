@@ -13,6 +13,7 @@
 #include "deskflow/PacketStreamFilter.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
+#include "deskflow/filetransfer/PasteFiles.h"
 #include "net/IDataSocket.h"
 #include "net/NetworkAddress.h"
 
@@ -30,12 +31,14 @@ constexpr double kMaxRetryDelay = 60.0;
 } // namespace
 
 ClientFileTransfer::ClientFileTransfer(
-    IEventQueue *events, deskflow::Computer *computer, CreateSocket createSocket, RequestToken requestToken
+    IEventQueue *events, deskflow::Computer *computer, CreateSocket createSocket, RequestToken requestToken,
+    ClearClipboard clearClipboard
 )
     : m_events(events),
       m_computer(computer),
       m_createSocket(std::move(createSocket)),
       m_requestToken(std::move(requestToken)),
+      m_clearClipboard(std::move(clearClipboard)),
       m_retryDelay(kFirstRetryDelay)
 {
 }
@@ -57,11 +60,11 @@ void ClientFileTransfer::setServerSupport(bool supported)
     return;
   }
   if (supported && !m_computer->canPasteFiles()) {
-    LOG_WARN("cannot receive files in this session, on linux only X11 (Xorg) sessions can");
+    LOG_WARN("cannot copy files in this session, on linux only X11 (Xorg) sessions can");
     return;
   }
   if (supported && !isAvailable()) {
-    LOG_INFO("receiving files is turned off in the settings, or TLS is");
+    LOG_INFO("copying files is turned off in the settings, or TLS is");
     return;
   }
   if (!supported) {
@@ -73,7 +76,7 @@ void ClientFileTransfer::setServerSupport(bool supported)
   // the oldest files are deleted once per run, before receiving any
   if (m_worker == nullptr) {
     m_worker = std::make_unique<FileWorker>(m_events);
-    m_worker->run([] { deskflow::filetransfer::removeOldReceivedFiles(deskflow::filetransfer::receivedFilesRoot()); });
+    deskflow::filetransfer::cleanReceivedFiles(*m_computer, *m_worker);
   }
   request();
 }
@@ -119,6 +122,7 @@ void ClientFileTransfer::connect(const NetworkAddress &address, const std::strin
 void ClientFileTransfer::disconnect()
 {
   m_supported = false;
+  m_sentVersion.reset();
   m_retryDelay = kFirstRetryDelay;
   stopTimer();
   closeStream();
@@ -127,8 +131,40 @@ void ClientFileTransfer::disconnect()
 
 void ClientFileTransfer::clipboardGrabbed()
 {
+  m_sentVersion.reset();
   if (m_channel != nullptr) {
     m_channel->cancelReceiving();
+    m_channel->cancelSending();
+  }
+}
+
+void ClientFileTransfer::sendCopiedFiles()
+{
+  if (!m_supported || m_sentVersion == m_computer->getClipboardVersion()) {
+    return;
+  }
+
+  // we are not told when something is copied twice in a row, so this may be the first notice
+  const bool noticed = !m_sentVersion.has_value();
+  if (m_channel != nullptr) {
+    m_channel->cancelSending();
+  }
+
+  const auto files = m_computer->getClipboardFiles();
+  m_sentVersion = m_computer->getClipboardVersion();
+  if (files.empty()) {
+    return;
+  }
+  if (!noticed) {
+    m_clearClipboard();
+  }
+  if (files.size() > 1) {
+    LOG_WARN("not sending %zu copied items, only one file at a time is supported", files.size());
+  } else if (m_channel == nullptr) {
+    LOG_WARN("not sending the copied file, there is no connection for files now");
+    m_sentVersion.reset();
+  } else {
+    m_channel->send(files.front());
   }
 }
 
@@ -160,7 +196,10 @@ void ClientFileTransfer::handleHello()
   m_token.clear();
   stopTimer();
 
-  LOG_INFO("ready to receive files from the server");
+  LOG_INFO("ready to send files to the server and receive them");
+
+  // what we sent through the previous connection may not have arrived
+  m_sentVersion.reset();
   m_events->removeHandlers(m_stream->getEventTarget());
   m_channel = std::make_unique<FileChannel>(
       m_events, *m_worker, std::move(m_stream), [this](const auto &path) { handleReceived(path); },
@@ -173,11 +212,7 @@ void ClientFileTransfer::handleHello()
 
 void ClientFileTransfer::handleReceived(const std::string &path)
 {
-  if (m_computer->setClipboardFiles({path})) {
-    LOG_INFO("the received file is ready to paste");
-  } else {
-    LOG_WARN("cannot put the received file on the clipboard");
-  }
+  deskflow::filetransfer::offerReceivedFile(*m_computer, *m_worker, path);
 }
 
 void ClientFileTransfer::fail()

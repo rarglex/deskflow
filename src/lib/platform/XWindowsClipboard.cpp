@@ -315,7 +315,11 @@ std::vector<std::string> XWindowsClipboard::getFiles() const
 {
   std::scoped_lock lock{m_mutex};
   assert(m_open);
+  return readFiles();
+}
 
+std::vector<std::string> XWindowsClipboard::readFiles() const
+{
   Atom target = None;
   std::string data;
   if (m_owner || m_motif || !icccmGetSelection(m_atomUriList, &target, &data) || target != m_atomUriList) {
@@ -527,6 +531,10 @@ void XWindowsClipboard::icccmFillCache()
   const uint32_t numTargets = data.size() / sizeof(Atom);
   LOG_DEBUG("  available targets: %s", XWindowsUtil::atomsToString(m_display, targets, numTargets).c_str());
 
+  // the text that comes with a file is its path, which means nothing on another computer
+  const bool hasFiles =
+      std::find(targets, targets + numTargets, m_atomUriList) != targets + numTargets && !readFiles().empty();
+
   // try each converter in order (because they're in order of
   // preference).
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
@@ -534,7 +542,7 @@ void XWindowsClipboard::icccmFillCache()
     const auto formatID = static_cast<int>(converter->getFormat());
 
     // skip already handled targets
-    if (m_added[formatID]) {
+    if (m_added[formatID] || (hasFiles && converter->getFormat() != Format::Bitmap)) {
       continue;
     }
 

@@ -586,7 +586,8 @@ void FileChannelTests::removeOldReceivedFiles_onlyOldOnes()
 {
   const auto oldName = QString(32, 'a');
   const auto recentName = QString(32, 'b');
-  const QStringList names = {oldName, recentName, QStringLiteral("not ours")};
+  const auto usedName = QString(32, 'c');
+  const QStringList names = {oldName, recentName, usedName, QStringLiteral("not ours")};
   for (const auto &name : names) {
     QVERIFY(QDir().mkpath(m_root + '/' + name));
     QFile file(m_root + '/' + name + "/file");
@@ -594,15 +595,16 @@ void FileChannelTests::removeOldReceivedFiles_onlyOldOnes()
   }
   using namespace std::chrono;
   const auto old = std::filesystem::file_time_type::clock::now() - hours(25);
-  for (const auto &name : {oldName, names.last()}) {
+  for (const auto &name : {oldName, usedName, names.last()}) {
     std::filesystem::last_write_time(std::filesystem::path((m_root + '/' + name).toStdU16String()), old);
   }
 
-  removeOldReceivedFiles(m_root);
+  // on Windows the paths of the clipboard have the other separator
+  removeOldReceivedFiles(m_root, {"C:\\" + usedName.toStdString() + "\\file"});
 
   auto left = receivedItems();
   left.sort();
-  QCOMPARE(left, QStringList({recentName, names.last()}));
+  QCOMPARE(left, QStringList({recentName, usedName, names.last()}));
 }
 
 QTEST_GUILESS_MAIN(FileChannelTests)

@@ -6,7 +6,10 @@
 
 #include "deskflow/filetransfer/FileManifest.h"
 
+#include <QRegularExpression>
 #include <QStringDecoder>
+
+#include <algorithm>
 
 namespace deskflow::filetransfer {
 
@@ -130,11 +133,48 @@ std::optional<QString> safeFileName(const std::string &name)
     return std::nullopt;
   }
 
-  // legal on Linux, but line breaks and terminal codes in a name are only good for tricking people
+  // legal on Linux, but line breaks, terminal codes and marks that show the text backwards are only
+  // good for tricking people
   for (auto &character : result) {
-    if (character.category() == QChar::Other_Control) {
+    const auto code = character.unicode();
+    const bool changesDirection = (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+    if (character.category() == QChar::Other_Control || changesDirection) {
       character = u'_';
     }
+  }
+  return result;
+}
+
+QString windowsFileName(const QString &name, qsizetype maxLength)
+{
+  static const QRegularExpression notAllowed(QStringLiteral(R"([\x00-\x1f<>:"/\\|?*])"));
+  static const QRegularExpression ignoredEnd(QStringLiteral("[ .]+$"));
+
+  // names of devices, with any extension
+  static const QRegularExpression device(
+      QStringLiteral("^(CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|(COM|LPT)[0-9\u00b9\u00b2\u00b3]) *(\\.|$)"),
+      QRegularExpression::CaseInsensitiveOption
+  );
+
+  // longer endings than this are not an extension
+  constexpr qsizetype kMaxExtension = 20;
+
+  auto result = name;
+  result.replace(notAllowed, QStringLiteral("_"));
+  result.remove(ignoredEnd);
+  if (result.isEmpty() || device.match(result).hasMatch()) {
+    result.prepend(u'_');
+  }
+
+  if (result.size() > maxLength) {
+    const auto dot = result.lastIndexOf(u'.');
+    const auto extension = dot > 0 && result.size() - dot <= kMaxExtension ? result.mid(dot) : QString();
+    result.truncate(std::max<qsizetype>(maxLength - extension.size(), 1));
+    if (result.back().isHighSurrogate()) {
+      result.chop(1);
+    }
+    result += extension;
+    result.remove(ignoredEnd);
   }
   return result;
 }

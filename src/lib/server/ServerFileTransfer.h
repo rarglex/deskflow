@@ -24,7 +24,7 @@ class Computer;
 class IStream;
 } // namespace deskflow
 
-//! Sends the files copied on the server to the clients
+//! Exchanges copied files with the clients
 /*!
 Each client opens a second connection for files. To prove that it comes from the same client, it
 has to send a token that we gave it through the first one.
@@ -34,8 +34,16 @@ class ServerFileTransfer
 public:
   using ClearClipboard = std::function<void(BaseClientProxy *client)>;
 
-  //! \p clearClipboard is called before a client gets files, so it stops offering older things
-  ServerFileTransfer(IEventQueue *events, const deskflow::Computer *computer, ClearClipboard clearClipboard);
+  using AcceptFiles = std::function<bool(const BaseClientProxy *client)>;
+
+  /*!
+  \p clearClipboard is called before a client gets files, so it stops offering older things.
+  \p acceptFiles is called when files from a client are about to be put on our clipboard, and says if
+  they still are the last thing that was copied.
+  */
+  ServerFileTransfer(
+      IEventQueue *events, deskflow::Computer *computer, ClearClipboard clearClipboard, AcceptFiles acceptFiles
+  );
   ~ServerFileTransfer();
 
   //! Test if files can be copied
@@ -59,8 +67,8 @@ public:
   //! Forget a client that is going away
   void removeClient(const BaseClientProxy *client);
 
-  //! Something new was copied on any computer
-  void clipboardGrabbed();
+  //! Something new was copied on the computer of \p grabber
+  void clipboardGrabbed(const BaseClientProxy *grabber);
 
   //! Send the copied files to a client, if there are any it does not have
   /*!
@@ -69,6 +77,7 @@ public:
   void sendTo(BaseClientProxy *client);
 
 private:
+  void handleReceived(const BaseClientProxy *client, const std::string &path);
   void handleHiddenFiles(BaseClientProxy *client, uint64_t request, const std::vector<std::string> &files);
   void send(BaseClientProxy *client, const std::vector<std::string> &files);
   void warnNotConnected(const BaseClientProxy *client);
@@ -87,8 +96,9 @@ private:
   };
 
   IEventQueue *m_events;
-  const deskflow::Computer *m_computer;
+  deskflow::Computer *m_computer;
   ClearClipboard m_clearClipboard;
+  AcceptFiles m_acceptFiles;
   uint64_t m_lastRequest = 0;
   std::unique_ptr<deskflow::filetransfer::FileWorker> m_worker;
   std::map<const BaseClientProxy *, Peer> m_peers;

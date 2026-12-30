@@ -114,12 +114,15 @@ void XWindowsClipboardFilesTests::files_readByAnotherApplication()
   QVERIFY(owner.open());
   QVERIFY(owner.clipboard().empty());
   owner.clipboard().addFiles(files);
+  owner.clipboard().add(IClipboard::Format::Text, "/tmp/two");
   QVERIFY(owner.clipboard().getFiles().empty());
   owner.clipboard().close();
   owner.serve();
 
   QVERIFY(reader.open());
   QVERIFY(reader.clipboard().getFiles() == files);
+
+  // the path is of no use on the other computer
   QVERIFY(!reader.clipboard().has(IClipboard::Format::Text));
   reader.clipboard().close();
 }

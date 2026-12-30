@@ -9,6 +9,7 @@
 #include "base/Log.h"
 #include "common/Settings.h"
 #include "deskflow/Computer.h"
+#include "deskflow/filetransfer/PasteFiles.h"
 #include "io/IStream.h"
 #include "server/BaseClientProxy.h"
 
@@ -25,14 +26,15 @@ constexpr double kTokenLifetime = 30.0;
 } // namespace
 
 ServerFileTransfer::ServerFileTransfer(
-    IEventQueue *events, const deskflow::Computer *computer, ClearClipboard clearClipboard
+    IEventQueue *events, deskflow::Computer *computer, ClearClipboard clearClipboard, AcceptFiles acceptFiles
 )
     : m_events(events),
       m_computer(computer),
-      m_clearClipboard(std::move(clearClipboard))
+      m_clearClipboard(std::move(clearClipboard)),
+      m_acceptFiles(std::move(acceptFiles))
 {
   if (!isAvailable()) {
-    LOG_INFO("sending files is off, it needs TLS, client certificates and the setting core/fileClipboard");
+    LOG_INFO("copying files is off, it needs TLS, client certificates and the setting core/fileClipboard");
   }
 }
 
@@ -74,10 +76,20 @@ bool ServerFileTransfer::adoptStream(const std::string &token, deskflow::IStream
 
     if (m_worker == nullptr) {
       m_worker = std::make_unique<FileWorker>(m_events);
+
+      // the oldest files are deleted once per run, before receiving any
+      if (m_computer->canPasteFiles()) {
+        deskflow::filetransfer::cleanReceivedFiles(*m_computer, *m_worker);
+      }
     }
     LOG_INFO("client \"%s\" can receive files", client->getName().c_str());
+    FileChannel::ReceivedHandler received;
+    if (m_computer->canPasteFiles()) {
+      received = [this, client](const auto &path) { handleReceived(client, path); };
+    }
     peer.channel = std::make_unique<FileChannel>(
-        m_events, *m_worker, std::unique_ptr<deskflow::IStream>(stream), nullptr, [&peer] { peer.channel.reset(); }
+        m_events, *m_worker, std::unique_ptr<deskflow::IStream>(stream), std::move(received),
+        [&peer] { peer.channel.reset(); }
     );
     peer.sentVersion.reset();
     peer.request = 0;
@@ -92,13 +104,27 @@ void ServerFileTransfer::removeClient(const BaseClientProxy *client)
   m_peers.erase(client);
 }
 
-void ServerFileTransfer::clipboardGrabbed()
+void ServerFileTransfer::handleReceived(const BaseClientProxy *client, const std::string &path)
 {
-  for (auto &[_, peer] : m_peers) {
+  if (!m_acceptFiles(client)) {
+    LOG_INFO("not using the received file, something else was copied after it");
+    return;
+  }
+  deskflow::filetransfer::offerReceivedFile(*m_computer, *m_worker, path);
+}
+
+void ServerFileTransfer::clipboardGrabbed(const BaseClientProxy *grabber)
+{
+  for (auto &[client, peer] : m_peers) {
     peer.sentVersion.reset();
     peer.request = 0;
     if (peer.channel != nullptr) {
       peer.channel->cancelSending();
+
+      // the grabber stops its older files itself, and the ones we have now may already be the new ones
+      if (client != grabber) {
+        peer.channel->cancelReceiving();
+      }
     }
   }
 }

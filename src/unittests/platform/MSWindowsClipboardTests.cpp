@@ -10,6 +10,7 @@
 
 #include "platform/MSWindowsClipboard.h"
 #include "platform/MSWindowsClipboardBitmapConverter.h"
+#include "platform/MSWindowsCopiedFiles.h"
 
 #include <QtEndian>
 
@@ -231,6 +232,32 @@ void MSWindowsClipboardTests::getFiles()
 
   // the path is of no use on the other computer
   QVERIFY(!clipboard.has(IClipboard::Format::Text));
+}
+
+void MSWindowsClipboardTests::addFiles()
+{
+  const auto window =
+      CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+  QVERIFY(window != nullptr);
+  MSWindowsClipboard clipboard(window);
+  QVERIFY(clipboard.open(0));
+  QVERIFY(clipboard.empty());
+  QVERIFY(deskflow::platform::addFilesToOpenClipboard({L"C:/a b/\u00f1.txt", L"C:\\b.txt"}));
+
+  const std::vector<std::string> expected = {"C:\\a b\\\xc3\xb1.txt", "C:\\b.txt"};
+  QVERIFY(deskflow::platform::copiedFilesOnOpenClipboard() == expected);
+
+  // they are not something that the user copied here
+  QVERIFY(MSWindowsClipboard::isOwnedByDeskflow());
+  QVERIFY(clipboard.getFiles().empty());
+
+  const auto effect = GetClipboardData(RegisterClipboardFormatW(L"Preferred DropEffect"));
+  QVERIFY(effect != nullptr);
+  QCOMPARE(*static_cast<const DWORD *>(GlobalLock(effect)), DWORD(DROPEFFECT_COPY));
+  GlobalUnlock(effect);
+  QVERIFY(clipboard.emptyUnowned());
+  clipboard.close();
+  DestroyWindow(window);
 }
 
 QTEST_MAIN(MSWindowsClipboardTests)

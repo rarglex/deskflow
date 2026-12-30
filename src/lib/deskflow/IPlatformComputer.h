@@ -16,6 +16,7 @@
 #include "deskflow/OptionTypes.h"
 
 #include <functional>
+#include <optional>
 
 class IClipboard;
 
@@ -120,7 +121,28 @@ public:
     return false;
   }
 
-  //! Returns true if setClipboardFiles() is supported
+  //! Get another way to put files on the clipboard, for when this process should not do it
+  /*!
+  What it returns is called once in another thread instead of setClipboardFiles(), and can take a
+  few seconds. It does nothing if the clipboard changed in the meantime. \p paths must be everything
+  there is in their directory. Empty if setClipboardFiles() has to be used.
+  */
+  virtual std::function<bool()> getClipboardFilesWriter(const std::vector<std::string> &) const
+  {
+    return {};
+  }
+
+  //! Get a way to read the files on the clipboard, also if we put them there
+  /*!
+  What it returns is called once in another thread. It gives nothing if the clipboard cannot be
+  read. Empty if files that we put on the clipboard are gone when we exit.
+  */
+  virtual std::function<std::optional<std::vector<std::string>>()> getOfferedFilesReader() const
+  {
+    return {};
+  }
+
+  //! Returns true if files can be put on the clipboard
   virtual bool canPasteFiles() const
   {
     return false;

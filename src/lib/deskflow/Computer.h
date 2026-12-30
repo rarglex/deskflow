@@ -14,6 +14,7 @@
 #include "deskflow/OptionTypes.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,12 @@ public:
 
   //! Put files on the clipboard
   bool setClipboardFiles(const std::vector<std::string> &paths);
+
+  //! Get another way to do it, see IPlatformComputer
+  std::function<bool()> getClipboardFilesWriter(const std::vector<std::string> &paths) const;
+
+  //! Get a way to read the files on the clipboard, also if we put them there, see IPlatformComputer
+  std::function<std::optional<std::vector<std::string>>()> getOfferedFilesReader() const;
 
   //! Activate/deactivate computer saver
   /*!

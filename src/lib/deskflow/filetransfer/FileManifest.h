@@ -47,4 +47,11 @@ current directory, such as a path, a parent directory or a drive.
 */
 std::optional<QString> safeFileName(const std::string &name);
 
+//! Change a file name that Windows does not allow into one it does
+/*!
+\p name must come from safeFileName(). Longer names than \p maxLength lose the end, but not the
+extension.
+*/
+QString windowsFileName(const QString &name, qsizetype maxLength);
+
 } // namespace deskflow::filetransfer
