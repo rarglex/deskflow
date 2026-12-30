@@ -239,6 +239,10 @@ void MSWindowsClipboardTests::addFiles()
   const auto window =
       CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
   QVERIFY(window != nullptr);
+
+  // the other tests leave it open without a window, and then it cannot be opened for this one
+  CloseClipboard();
+
   MSWindowsClipboard clipboard(window);
   QVERIFY(clipboard.open(0));
   QVERIFY(clipboard.empty());
