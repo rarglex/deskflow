@@ -8,6 +8,7 @@
 #pragma once
 
 #include "common/Enums.h"
+#include "common/FileTransferStatus.h"
 #include "common/Settings.h"
 #include "gui/FileTail.h"
 #include "gui/config/ServerConfig.h"
@@ -43,6 +44,7 @@ public:
   void start(std::optional<ProcessMode> processMode = std::nullopt);
   void stop(std::optional<ProcessMode> processMode = std::nullopt);
   void restart();
+  void cancelFileTransfer();
   void cleanup();
   void applyLogLevel();
   void clearSettings();
@@ -84,6 +86,7 @@ Q_SIGNALS:
   void error(deskflow::gui::CoreProcess::Error error);
   void logLine(const QString &line);
   void connectionStateChanged(deskflow::core::ConnectionState state);
+  void latencyMeasured(const QString &client, int ms);
   void processStateChanged(deskflow::core::ProcessState state);
   void secureSocket(bool enabled);
   void daemonIpcClientConnectionFailed();
@@ -93,6 +96,7 @@ Q_SIGNALS:
   void connectionRefused(deskflow::core::ConnectionRefusal reason);
   void retryIn(int seconds);
   void peerFingerprint(const QString &fingerprint);
+  void fileTransferChanged(const deskflow::core::FileTransferStatus &status);
   void missingKeyboardLayouts(const QString &layouts);
 
 private Q_SLOTS:

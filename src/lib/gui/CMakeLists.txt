@@ -11,16 +11,27 @@ if(APPLE)
     OSXHelpers.h
     OSXHelpers.mm
   )
+elseif(UNIX)
+  set (platform_sources
+    AutostartPortal.cpp
+    AutostartPortal.h
+  )
 endif()
 
 add_library(${target} STATIC
   ${platform_sources}
+  Autostart.cpp
+  Autostart.h
   ComputerSetupModel.cpp
   ComputerSetupModel.h
+  ConnectionMonitor.cpp
+  ConnectionMonitor.h
   Diagnostic.cpp
   Diagnostic.h
   FileTail.cpp
   FileTail.h
+  FileTransferMonitor.cpp
+  FileTransferMonitor.h
   Logger.cpp
   Logger.h
   MainWindow.cpp

@@ -15,6 +15,8 @@
 #include <QSystemTrayIcon>
 #include <QUrl>
 
+#include "ConnectionMonitor.h"
+#include "FileTransferMonitor.h"
 #include "VersionChecker.h"
 #include "config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
@@ -66,7 +68,8 @@ public:
   {
     return m_coreProcess.mode();
   }
-  void open();
+  //! \p background: started by the system, so go to the tray and connect
+  void open(bool background = false);
   ServerConfig &serverConfig()
   {
     return m_serverConfig;
@@ -89,6 +92,8 @@ private:
   void serverConfigSaving();
   void coreProcessError(CoreProcess::Error error);
   void coreConnectionStateChanged(ConnectionState state);
+  void showConnectionNotice(const QString &text, bool isWarning);
+  void showStatusInTray(const QString &text);
   void coreProcessStateChanged(ProcessState state);
 
   void trayIconActivated(QSystemTrayIcon::ActivationReason reason);
@@ -120,6 +125,7 @@ private:
   void handleConnectionRefused(deskflow::core::ConnectionRefusal reason);
   void handlePeerFingerprint(const QString &fingerprint);
   void handleMissingKeyboardLayouts(const QString &layouts);
+  void showFileTransferNotice(const QString &text, bool isWarning);
   void closeEvent(QCloseEvent *event) override;
   bool maybeHideToTray();
   void secureSocket(bool secureSocket);
@@ -167,6 +173,8 @@ private:
   inline static const auto m_nameRegEx = QRegularExpression(QStringLiteral("^[\\w\\-_\\.]{0,255}$"));
 
   VersionChecker m_versionChecker;
+  deskflow::gui::FileTransferMonitor m_fileTransferMonitor;
+  deskflow::gui::ConnectionMonitor m_connectionMonitor;
   bool m_secureSocket = false;
   bool m_saveOnExit = true;
   bool m_clientErrorVisible = false;
@@ -194,7 +202,6 @@ private:
   // Window Actions
   QAction *m_actionAbout = nullptr;
   QAction *m_actionMinimize = nullptr;
-  QAction *m_actionTrayMinimize = nullptr;
   QAction *m_actionQuit = nullptr;
   QAction *m_actionTrayQuit = nullptr;
   QAction *m_actionRestore = nullptr;
@@ -203,6 +210,8 @@ private:
   QAction *m_actionRestartCore = nullptr;
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
+  QAction *m_actionCancelFileTransfer = nullptr;
+  QAction *m_actionStatus = nullptr;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;

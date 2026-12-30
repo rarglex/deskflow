@@ -34,7 +34,6 @@
 
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QLocalServer>
@@ -49,7 +48,6 @@
 #include <QRegularExpressionValidator>
 #include <QScreen>
 #include <QScrollBar>
-#include <QSignalBlocker>
 
 #include <memory>
 
@@ -73,7 +71,6 @@ MainWindow::MainWindow()
       m_menuHelp{new QMenu(this)},
       m_actionAbout{new QAction(this)},
       m_actionMinimize{new QAction(this)},
-      m_actionTrayMinimize{new QAction(this)},
       m_actionQuit{new QAction(this)},
       m_actionTrayQuit{new QAction(this)},
       m_actionRestore{new QAction(this)},
@@ -82,6 +79,8 @@ MainWindow::MainWindow()
       m_actionRestartCore{new QAction(this)},
       m_actionStopCore{new QAction(this)},
       m_actionShowHelp{new QAction(this)},
+      m_actionCancelFileTransfer{new QAction(this)},
+      m_actionStatus{new QAction(this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
   ui->setupUi(this);
@@ -95,10 +94,6 @@ MainWindow::MainWindow()
   m_actionAbout->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::HelpAbout));
 
   m_actionMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
-  m_actionMinimize->setShortcuts(QKeySequence::Close);
-  m_actionMinimize->setMenuRole(QAction::ApplicationSpecificRole);
-
-  m_actionTrayMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
   m_actionRestore->setIcon(QIcon::fromTheme(QStringLiteral("window-restore-pip")));
 
   if (!deskflow::platform::isWindows()) {
@@ -129,6 +124,13 @@ MainWindow::MainWindow()
   m_actionShowHelp->setIcon(QIcon::fromTheme(QStringLiteral("question")));
   m_actionShowHelp->setMenuRole(QAction::NoRole);
   m_actionShowHelp->setShortcut(QKeySequence::HelpContents);
+
+  m_actionCancelFileTransfer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
+  m_actionCancelFileTransfer->setMenuRole(QAction::NoRole);
+  m_actionCancelFileTransfer->setVisible(false);
+
+  m_actionStatus->setMenuRole(QAction::NoRole);
+  m_actionStatus->setEnabled(false);
 
   // Setup the Instance Checking
   // In case of a previous crash remove first
@@ -265,7 +267,6 @@ void MainWindow::connectSlots()
 
   connect(m_actionAbout, &QAction::triggered, this, &MainWindow::openAboutDialog);
   connect(m_actionMinimize, &QAction::triggered, this, &MainWindow::hide);
-  connect(m_actionTrayMinimize, &QAction::triggered, this, &MainWindow::hide);
 
   connect(m_actionQuit, &QAction::triggered, this, &MainWindow::close);
   connect(m_actionTrayQuit, &QAction::triggered, this, &MainWindow::close);
@@ -280,19 +281,40 @@ void MainWindow::connectSlots()
   if (!deskflow::platform::isMac())
     connect(m_trayIcon, &QSystemTrayIcon::activated, this, &MainWindow::trayIconActivated);
 
-  connect(&m_coreProcess, &CoreProcess::connectedClientsChanged, this, &MainWindow::serverClientsChanged);
+  connect(&m_coreProcess, &CoreProcess::connectedClientsChanged, &m_connectionMonitor, &ConnectionMonitor::setConnected);
+  connect(&m_coreProcess, &CoreProcess::latencyMeasured, &m_connectionMonitor, &ConnectionMonitor::addLatency);
+  connect(&m_connectionMonitor, &ConnectionMonitor::labelsChanged, this, &MainWindow::serverClientsChanged);
+  connect(&m_connectionMonitor, &ConnectionMonitor::notice, this, &MainWindow::showConnectionNotice);
+  connect(m_statusBar, &StatusBar::statusTextChanged, this, &MainWindow::showStatusInTray);
   connect(&m_coreProcess, &CoreProcess::unrecognisedClient, this, &MainWindow::handleUnrecognisedClient);
   connect(&m_coreProcess, &CoreProcess::connectionRefused, this, &MainWindow::handleConnectionRefused);
   connect(&m_coreProcess, &CoreProcess::retryIn, this, &MainWindow::updateTimeoutDelay);
   connect(&m_coreProcess, &CoreProcess::peerFingerprint, this, &MainWindow::handlePeerFingerprint);
   connect(&m_coreProcess, &CoreProcess::missingKeyboardLayouts, this, &MainWindow::handleMissingKeyboardLayouts);
 
-  connect(ui->btnToggleCore, &QPushButton::clicked, m_actionStartCore, &QAction::trigger, Qt::UniqueConnection);
+  connect(&m_coreProcess, &CoreProcess::fileTransferChanged, &m_fileTransferMonitor, &FileTransferMonitor::update);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::notice, this, &MainWindow::showFileTransferNotice);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::progressChanged, m_statusBar, &StatusBar::showFileTransfer);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::progressChanged, m_actionCancelFileTransfer, [this] {
+    m_actionCancelFileTransfer->setVisible(true);
+  });
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::ended, m_statusBar, &StatusBar::hideFileTransfer);
+  connect(&m_fileTransferMonitor, &FileTransferMonitor::ended, m_actionCancelFileTransfer, [this] {
+    m_actionCancelFileTransfer->setVisible(false);
+  });
+  connect(m_statusBar, &StatusBar::requestCancelFileTransfer, &m_coreProcess, &CoreProcess::cancelFileTransfer);
+  connect(m_actionCancelFileTransfer, &QAction::triggered, &m_coreProcess, &CoreProcess::cancelFileTransfer);
+
+  if (Settings::value(Settings::Gui::AutoStartCore).toBool()) {
+    connect(ui->btnToggleCore, &QPushButton::clicked, m_actionStopCore, &QAction::trigger, Qt::UniqueConnection);
+  } else {
+    connect(ui->btnToggleCore, &QPushButton::clicked, m_actionStartCore, &QAction::trigger, Qt::UniqueConnection);
+  }
 
   connect(ui->btnRestartCore, &QPushButton::clicked, this, &MainWindow::resetCore);
 
-  connect(ui->cbHostname->lineEdit(), &QLineEdit::returnPressed, ui->btnToggleCore, &QPushButton::click);
-  connect(ui->cbHostname, &QComboBox::editTextChanged, this, &MainWindow::remoteHostChanged);
+  connect(ui->lineHostname, &QLineEdit::returnPressed, ui->btnRestartCore, &QPushButton::click);
+  connect(ui->lineHostname, &QLineEdit::textChanged, this, &MainWindow::remoteHostChanged);
 
   connect(ui->btnSaveServerConfig, &QPushButton::clicked, this, &MainWindow::saveServerConfig);
   connect(ui->btnConfigureServer, &QPushButton::clicked, this, [this] { showConfigureServer(""); });
@@ -373,6 +395,27 @@ void MainWindow::settingsChanged(const QString &key)
   }
 }
 
+void MainWindow::showFileTransferNotice(const QString &text, bool isWarning)
+{
+  if (Settings::value(Settings::Gui::FileClipboardNotices).toBool()) {
+    m_trayIcon->showMessage(kAppName, text, isWarning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information);
+  }
+}
+
+void MainWindow::showConnectionNotice(const QString &text, bool isWarning)
+{
+  if (Settings::value(Settings::Gui::ConnectionNotices).toBool()) {
+    m_trayIcon->showMessage(kAppName, text, isWarning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information);
+  }
+}
+
+void MainWindow::showStatusInTray(const QString &text)
+{
+  // some desktops don't show the tool tip
+  m_actionStatus->setText(text);
+  m_trayIcon->setToolTip(text);
+}
+
 void MainWindow::serverConfigSaving()
 {
   m_serverConfig.commit();
@@ -409,18 +452,6 @@ void MainWindow::coreProcessError(CoreProcess::Error error)
 
 void MainWindow::startCore()
 {
-  // No Mode Set
-  if (m_coreProcess.mode() == CoreMode::None) {
-    qDebug().noquote() << "skipping core start, no mode set";
-    return;
-  }
-
-  // Invalid client settings
-  if (m_coreProcess.mode() == CoreMode::Client && Settings::value(Settings::Client::RemoteHost).toString().isEmpty()) {
-    qDebug().noquote() << "skipping core start, undefined remotehost";
-    return;
-  }
-
   // Save current IP state when server starts
   if (m_coreProcess.mode() == CoreMode::Server && Settings::value(Settings::Core::Interface).toString().isEmpty()) {
     m_serverStartIPs = NetworkMonitor::validAddresses();
@@ -636,9 +667,9 @@ void MainWindow::serverConnectionConfigureClient(const QString &clientName)
 // End slots
 //////////////////////////////////////////////////////////////////////////////
 
-void MainWindow::open()
+void MainWindow::open(bool background)
 {
-  if (!Settings::value(Settings::Gui::Autohide).toBool())
+  if (!background && !Settings::value(Settings::Gui::Autohide).toBool())
     showAndActivate();
   else if (deskflow::platform::isMac())
     // macOS to call hide after this function ends
@@ -656,7 +687,7 @@ void MainWindow::open()
   const auto kCriticalDialogDelay = 100;
   QTimer::singleShot(kCriticalDialogDelay, this, &messages::raiseCriticalDialog);
 
-  if (!Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
+  if (!background && !Settings::value(Settings::Gui::AutoUpdateCheck).isValid()) {
     Settings::setValue(Settings::Gui::AutoUpdateCheck, messages::showUpdateCheckOption(this));
   }
 
@@ -666,7 +697,9 @@ void MainWindow::open()
     qDebug() << "skipping check for new version, disabled";
   }
 
-  if (Settings::value(Settings::Gui::AutoStartCore).toBool()) {
+  if (background ? canRunCore() : Settings::value(Settings::Gui::AutoStartCore).toBool()) {
+    if (ui->rbModeClient->isChecked() && ui->lineHostname->text().isEmpty())
+      return;
     startCore();
   }
 }
@@ -676,8 +709,6 @@ void MainWindow::createMenuBar()
   m_menuFile->addAction(m_actionStartCore);
   m_menuFile->addAction(m_actionRestartCore);
   m_menuFile->addAction(m_actionStopCore);
-  m_menuFile->addSeparator();
-  m_menuFile->addAction(m_actionMinimize);
   m_menuFile->addSeparator();
   m_menuFile->addAction(m_actionQuit);
 
@@ -701,14 +732,16 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionTrayMinimize, m_actionRestore,
-       m_actionTrayQuit}
+      {m_actionStatus, m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionCancelFileTransfer,
+       m_actionMinimize, m_actionRestore, m_actionTrayQuit}
   );
-  trayMenu->insertSeparator(m_actionTrayMinimize);
+  trayMenu->insertSeparator(m_actionStartCore);
+  trayMenu->insertSeparator(m_actionMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
   m_trayIcon->setContextMenu(trayMenu);
 
   setTrayIcon();
+  showStatusInTray(m_statusBar->statusText());
   m_trayIcon->show();
 }
 
@@ -720,12 +753,8 @@ void MainWindow::applyConfig()
     setWindowTitle(kAppName);
   }
 
-  const auto host = Settings::value(Settings::Client::RemoteHost).toString();
-  QSignalBlocker hostnameBlocker(ui->cbHostname);
-  ui->cbHostname->clear();
-  ui->cbHostname->addItems(Settings::value(Settings::Client::RecentRemoteHosts).toStringList());
-  if (!host.isEmpty())
-    ui->cbHostname->setCurrentText(host);
+  if (const auto host = Settings::value(Settings::Client::RemoteHost).toString(); !host.isEmpty())
+    ui->lineHostname->setText(host);
 
   updateFingerprintButton();
   setTrayIcon();
@@ -745,9 +774,8 @@ void MainWindow::saveSettings() const
   } else if (ui->rbModeServer->isChecked()) {
     Settings::setValue(Settings::Core::CoreMode, Settings::CoreMode::Server);
   }
-  if (!ui->cbHostname->currentText().isEmpty()) {
-    Settings::setValue(Settings::Client::RemoteHost, ui->cbHostname->currentText());
-  }
+  if (!ui->lineHostname->text().isEmpty())
+    Settings::setValue(Settings::Client::RemoteHost, ui->lineHostname->text());
   Settings::save();
 }
 
@@ -970,6 +998,10 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
 {
   using enum ProcessState;
   updateStatus();
+  if (state != Started) {
+    m_fileTransferMonitor.reset();
+    m_connectionMonitor.reset();
+  }
   if (state == Started) {
     qDebug() << "recording that core has started";
     Settings::setValue(Settings::Gui::AutoStartCore, true);
@@ -1012,32 +1044,19 @@ void MainWindow::coreConnectionStateChanged(ConnectionState state)
 
   updateStatus();
 
+  // a server lists its clients instead
+  if (m_coreProcess.mode() == CoreMode::Client && m_coreProcess.isStarted()) {
+    const auto host = Settings::value(Settings::Client::RemoteHost).toString();
+    m_connectionMonitor.setConnected(state == ConnectionState::Connected ? QStringList{host} : QStringList{});
+  }
+
   // always assume connection is not secure when connection changes
   // to anything except connected. the only way the padlock shows is
   // when the correct TLS version string is detected.
   if (state != ConnectionState::Connected) {
     secureSocket(false);
-  } else {
-    if (m_coreProcess.mode() == CoreMode::Client) {
-      if (const auto host = ui->cbHostname->currentText(); !host.isEmpty()) {
-        QStringList recentHosts = Settings::value(Settings::Client::RecentRemoteHosts).toStringList();
-        if (recentHosts.isEmpty() || recentHosts.first() != host) {
-          recentHosts.removeAll(host);
-          recentHosts.prepend(host);
-          while (recentHosts.size() > 10) {
-            recentHosts.removeLast();
-          }
-          Settings::setValue(Settings::Client::RecentRemoteHosts, recentHosts);
-          QSignalBlocker hostnameBlocker(ui->cbHostname);
-          ui->cbHostname->clear();
-          ui->cbHostname->addItems(recentHosts);
-          ui->cbHostname->setCurrentText(host);
-        }
-      }
-    }
-    if (isVisible()) {
-      showFirstConnectedMessage();
-    }
+  } else if (isVisible()) {
+    showFirstConnectedMessage();
   }
 }
 
@@ -1054,7 +1073,7 @@ void MainWindow::hide()
   QMainWindow::hide();
 #endif
   m_actionRestore->setVisible(true);
-  m_actionTrayMinimize->setVisible(false);
+  m_actionMinimize->setVisible(false);
 }
 
 void MainWindow::changeEvent(QEvent *e)
@@ -1096,7 +1115,6 @@ void MainWindow::updateText()
   m_menuHelp->setTitle(tr("&Help"));
 
   m_actionMinimize->setText(tr("&Minimize to tray"));
-  m_actionTrayMinimize->setText(tr("&Minimize to tray"));
   m_actionQuit->setText(tr("&Quit"));
   m_actionTrayQuit->setText(tr("&Quit"));
   //: %1 will be the replaced with the appname
@@ -1109,6 +1127,7 @@ void MainWindow::updateText()
   m_actionAbout->setText(tr("About %1...").arg(kAppName));
 
   m_actionShowHelp->setText(tr("View &Help"));
+  m_actionCancelFileTransfer->setText(tr("&Cancel the copy of files"));
 
   //: start / restart core shortcut
   m_actionStartCore->setShortcut(QKeySequence(tr("Ctrl+S")));
@@ -1136,11 +1155,8 @@ void MainWindow::showConfigureServer(const QString &message)
 void MainWindow::showConfigureClient()
 {
   ClientConfigDialog dialog(this);
-  if (dialog.exec() == QDialog::Accepted) {
-    applyConfig();
-    if (m_coreProcess.isStarted()) {
-      m_coreProcess.restart();
-    }
+  if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
+    m_coreProcess.restart();
   }
 }
 
@@ -1168,7 +1184,7 @@ void MainWindow::showAndActivate()
   raise();
   activateWindow();
   m_actionRestore->setVisible(false);
-  m_actionTrayMinimize->setVisible(true);
+  m_actionMinimize->setVisible(true);
   if (!wasVisible)
     restoreWindow();
 }
@@ -1370,5 +1386,5 @@ bool MainWindow::canRunCore() const
   const auto mode = m_coreProcess.mode();
   const bool isServer = mode == Settings::CoreMode::Server;
   const bool isClient = mode == Settings::CoreMode::Client;
-  return ((isServer || isClient) && (isClient && !ui->cbHostname->currentText().isEmpty()) || isServer);
+  return ((isServer || isClient) && (isClient && !ui->lineHostname->text().isEmpty()) || isServer);
 }

@@ -136,6 +136,13 @@ p, li { white-space: pre-wrap; }
     </message>
 </context>
 <context>
+    <name>AutostartPortal</name>
+    <message>
+        <source>Share the mouse and keyboard as soon as you sign in.</source>
+        <translation>Compartir el mouse y el teclado en cuanto inicie sesión.</translation>
+    </message>
+</context>
+<context>
     <name>ClientConfigDialog</name>
     <message>
         <source>Client Configuration</source>
@@ -172,10 +179,6 @@ p, li { white-space: pre-wrap; }
     <message>
         <source>Use dynamic reconnection time based on connection attempts</source>
         <translation type="unfinished">Utilizar un tiempo de reconexión dinámico basado en los intentos de conexión</translation>
-    </message>
-    <message>
-        <source>Clear Server History</source>
-        <translation>Borrar historial de servidores</translation>
     </message>
 </context>
 <context>
@@ -1100,9 +1103,29 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <source>Enable lock to computer at startup</source>
         <translation type="unfinished">Activar el bloqueo del ordenador al iniciar</translation>
     </message>
+    <message>
+        <source>Lock all computers together</source>
+        <translation>Bloquear todos los equipos a la vez</translation>
+    </message>
+    <message>
+        <source>Don&apos;t switch computers from a fullscreen window</source>
+        <translation>No cambiar de equipo desde una ventana a pantalla completa</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>
+    <message>
+        <source>Start when you sign in to this computer</source>
+        <translation>Iniciar al entrar en este equipo</translation>
+    </message>
+    <message>
+        <source>Tell me when the connection with another computer is lost</source>
+        <translation>Avisarme cuando se pierda la conexión con otro equipo</translation>
+    </message>
+    <message>
+        <source>The system did not allow changing the start at sign in.</source>
+        <translation>El sistema no permitió cambiar el inicio automático.</translation>
+    </message>
     <message>
         <source>Preferences</source>
         <translation type="unfinished">Preferencias</translation>
@@ -1394,6 +1417,21 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     <message>
         <source>Encryption Disabled</source>
         <translation type="unfinished">Cifrado deshabilitado</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::ConnectionMonitor</name>
+    <message>
+        <source>The connection with %1 was lost.</source>
+        <translation>Se perdió la conexión con %1.</translation>
+    </message>
+    <message>
+        <source>Connected with %1 again.</source>
+        <translation>Conectado de nuevo con %1.</translation>
+    </message>
+    <message>
+        <source>%1 (%2 ms)</source>
+        <translation>%1 (%2 ms)</translation>
     </message>
 </context>
 <context>

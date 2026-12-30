@@ -11,6 +11,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "deskflow/ProtocolUtil.h"
+#include "deskflow/ipc/CoreIpc.h"
 
 #include <cstring>
 
@@ -43,6 +44,12 @@ bool ClientProxy1_3::parseMessage(const uint8_t *code)
   if (memcmp(code, kMsgCKeepAlive, 4) == 0) {
     // reset alarm
     resetHeartbeatTimer();
+
+    if (m_keepAlivePending) {
+      m_keepAlivePending = false;
+      const auto ms = qRound(m_keepAliveSent.getTime() * 1000.0);
+      ipcSendIfConnected("latency", QStringLiteral("%1,%2").arg(QString::number(ms), QString::fromStdString(getName())));
+    }
     return true;
   } else {
     return ClientProxy1_2::parseMessage(code);
@@ -94,5 +101,9 @@ void ClientProxy1_3::removeHeartbeatTimer()
 
 void ClientProxy1_3::keepAlive()
 {
+  if (!m_keepAlivePending) {
+    m_keepAlivePending = true;
+    m_keepAliveSent.reset();
+  }
   ProtocolUtil::writef(getStream(), kMsgCKeepAlive);
 }

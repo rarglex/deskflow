@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "base/Stopwatch.h"
 #include "server/ClientProxy1_2.h"
 
 //! Proxy for client implementing protocol version 1.3
@@ -38,5 +39,9 @@ protected:
 private:
   double m_keepAliveRate = kKeepAliveRate;
   EventQueueTimer *m_keepAliveTimer = nullptr;
+
+  // time since the first keep alive without an answer
+  Stopwatch m_keepAliveSent;
+  bool m_keepAlivePending = false;
   IEventQueue *m_events = nullptr;
 };

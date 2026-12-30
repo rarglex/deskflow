@@ -10,6 +10,7 @@
 
 #include <QEvent>
 #include <QLabel>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QTimer>
 
@@ -18,6 +19,8 @@ StatusBar::StatusBar(QWidget *parent)
       m_btnFingerprint{new QPushButton(this)},
       m_lblSecurityIcon{new QLabel(this)},
       m_lblStatus{new QLabel(this)},
+      m_fileTransferProgress{new QProgressBar(this)},
+      m_btnCancelFileTransfer{new QPushButton(this)},
       m_btnUpdate{new QPushButton(this)},
       m_retryTimer{new QTimer(this)}
 {
@@ -47,6 +50,18 @@ StatusBar::StatusBar(QWidget *parent)
   m_btnUpdate->setFixedHeight(btnHeight);
   m_btnUpdate->setIconSize(iconSize);
   insertPermanentWidget(3, m_btnUpdate);
+
+  m_fileTransferProgress->setAlignment(Qt::AlignCenter);
+  m_fileTransferProgress->setFixedHeight(btnHeight);
+  insertPermanentWidget(4, m_fileTransferProgress, 1);
+
+  m_btnCancelFileTransfer->setFlat(true);
+  m_btnCancelFileTransfer->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::ProcessStop));
+  m_btnCancelFileTransfer->setFixedSize(btnSize);
+  m_btnCancelFileTransfer->setIconSize(iconSize);
+  insertPermanentWidget(5, m_btnCancelFileTransfer);
+  connect(m_btnCancelFileTransfer, &QPushButton::clicked, this, &StatusBar::requestCancelFileTransfer);
+  hideFileTransfer();
   connect(m_btnUpdate, &QPushButton::clicked, this, &StatusBar::requestUpdateVersion);
 
   m_retryTimer->setInterval(1000);
@@ -67,22 +82,22 @@ void StatusBar::setStatus(ConnectionState connectionState, ProcessState processS
     using enum ProcessState;
     case Starting:
       m_connectionInterval = -1;
-      m_lblStatus->setText(tr("%1 is starting...").arg(kAppName));
+      setStatusText(tr("%1 is starting...").arg(kAppName));
       break;
 
     case RetryPending:
       m_connectionInterval = -1;
-      m_lblStatus->setText(tr("%1 will retry in a moment...").arg(kAppName));
+      setStatusText(tr("%1 will retry in a moment...").arg(kAppName));
       break;
 
     case Stopping:
         m_connectionInterval = -1;
-      m_lblStatus->setText(tr("%1 is stopping...").arg(kAppName));
+      setStatusText(tr("%1 is stopping...").arg(kAppName));
       break;
 
     case Stopped:
       m_connectionInterval = -1;
-      m_lblStatus->setText(tr("%1 is not running").arg(kAppName));
+      setStatusText(tr("%1 is not running").arg(kAppName));
       break;
 
     case Started: {
@@ -92,7 +107,7 @@ void StatusBar::setStatus(ConnectionState connectionState, ProcessState processS
         case Listening: {
           if (isServer) {
             setSecurityIconVisible(true);
-            m_lblStatus->setText(tr("%1 is waiting for clients").arg(kAppName));
+            setStatusText(tr("%1 is waiting for clients").arg(kAppName));
           }
           break;
         }
@@ -107,14 +122,14 @@ void StatusBar::setStatus(ConnectionState connectionState, ProcessState processS
           setSecurityIconVisible(true);
           m_connectionInterval = -1;
           if (!isServer) {
-            m_lblStatus->setText(tr("%1 is connected as client of %2")
-                                     .arg(kAppName, Settings::value(Settings::Client::RemoteHost).toString()));
+            setStatusText(tr("%1 is connected as client of %2")
+                              .arg(kAppName, Settings::value(Settings::Client::RemoteHost).toString()));
           }
           break;
         }
 
         case Disconnected:
-          m_lblStatus->setText(tr("%1 is disconnected").arg(kAppName));
+          setStatusText(tr("%1 is disconnected").arg(kAppName));
           m_connectionInterval = -1;
           break;
       }
@@ -125,7 +140,7 @@ void StatusBar::setStatus(ConnectionState connectionState, ProcessState processS
 void StatusBar::setServerClients(const QStringList &clients)
 {
   if (clients.isEmpty()) {
-    m_lblStatus->setText(tr("%1 is waiting for clients").arg(kAppName));
+    setStatusText(tr("%1 is waiting for clients").arg(kAppName));
     m_lblStatus->setToolTip("");
     return;
   }
@@ -137,10 +152,21 @@ void StatusBar::setServerClients(const QStringList &clients)
   //: %2 will be a list of at least one client
   //: %n will be replaced by the number of clients (n is >=1), it is not requried to be in the translation
   const auto text = tr("%1 is connected, with %n client(s): %2", "", clientCount).arg(kAppName, clients.join(comma));
-  m_lblStatus->setText(text);
+  setStatusText(text);
 
   const auto toolTipString = clientCount == 1 ? "" : tr("Clients:\n %1").arg(clients.join(newLine));
   m_lblStatus->setToolTip(toolTipString);
+}
+
+void StatusBar::setStatusText(const QString &text)
+{
+  m_lblStatus->setText(text);
+  Q_EMIT statusTextChanged(text);
+}
+
+QString StatusBar::statusText() const
+{
+  return m_lblStatus->text();
 }
 
 void StatusBar::setSecurityIconVisible(bool visible)
@@ -169,6 +195,22 @@ void StatusBar::updateFound(const QString &version)
   m_btnUpdate->setToolTip(tr("A new version v%1 is available").arg(version));
 }
 
+void StatusBar::showFileTransfer(const QString &text, int percent)
+{
+  m_fileTransferProgress->setFormat(QStringLiteral("%1 (%p%)").arg(text));
+  m_fileTransferProgress->setValue(percent);
+  m_lblStatus->setVisible(false);
+  m_fileTransferProgress->setVisible(true);
+  m_btnCancelFileTransfer->setVisible(true);
+}
+
+void StatusBar::hideFileTransfer()
+{
+  m_fileTransferProgress->setVisible(false);
+  m_btnCancelFileTransfer->setVisible(false);
+  m_lblStatus->setVisible(true);
+}
+
 void StatusBar::changeEvent(QEvent *e)
 {
   QStatusBar::changeEvent(e);
@@ -180,6 +222,7 @@ void StatusBar::updateText()
 {
   m_btnFingerprint->setToolTip(tr("View local fingerprint"));
   m_btnUpdate->setText(tr("Update available"));
+  m_btnCancelFileTransfer->setToolTip(tr("Cancel the copy of files"));
   setSecurityLevel(m_securityLevel);
 }
 
@@ -192,7 +235,7 @@ void StatusBar::updateTimerLabel()
     text = tr("%1 is waiting %2 seconds before the next retry").arg(kAppName, QString::number(m_connectionInterval));
     m_connectionInterval--;
   }
-  m_lblStatus->setText(text);
+  setStatusText(text);
 }
 
 void StatusBar::setSecurityIcon(bool encrypted)

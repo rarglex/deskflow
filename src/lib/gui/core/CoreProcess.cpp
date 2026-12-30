@@ -532,6 +532,13 @@ void CoreProcess::stop(std::optional<ProcessMode> processModeOption)
   setConnectionState(ConnectionState::Disconnected);
 }
 
+void CoreProcess::cancelFileTransfer()
+{
+  if (m_coreIpcClient && m_coreIpcClient->isConnected()) {
+    m_coreIpcClient->sendCancelFileTransfer();
+  }
+}
+
 void CoreProcess::restart()
 {
   qDebug("restarting core process");
@@ -638,6 +645,8 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
   } else if (command == "connectedClients") {
     const auto clients = args.isEmpty() ? QStringList() : args.split(",");
     Q_EMIT connectedClientsChanged(clients);
+  } else if (command == "latency") {
+    Q_EMIT latencyMeasured(args.section(',', 1), args.section(',', 0, 0).toInt());
   } else if (command == "secureSocket") {
     Q_EMIT secureSocket(true);
     if (args != m_secureSocketVersion) {
@@ -660,10 +669,12 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
     Q_EMIT retryIn(args.toInt());
   } else if (command == "peerFingerprint") {
     Q_EMIT peerFingerprint(args);
-  } else if (command == "missingKeyboardLayouts" &&
-             (m_mode != Settings::Client ||
-              (m_mode == Settings::Client && Settings::value(Settings::Client::LanguageSync).toBool()))) {
+  } else if (command == "missingKeyboardLayouts") {
     Q_EMIT missingKeyboardLayouts(args);
+  } else if (command == "fileTransfer") {
+    if (const auto status = deskflow::core::FileTransferStatus::fromString(args)) {
+      Q_EMIT fileTransferChanged(*status);
+    }
   }
 }
 

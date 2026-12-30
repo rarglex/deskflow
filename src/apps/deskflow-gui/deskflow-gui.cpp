@@ -12,6 +12,7 @@
 #include "common/PlatformInfo.h"
 #include "common/UrlConstants.h"
 #include "common/VersionInfo.h"
+#include "gui/Autostart.h"
 #include "gui/Diagnostic.h"
 #include "gui/MainWindow.h"
 #include "gui/Messages.h"
@@ -20,13 +21,16 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QLocalSocket>
-#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QSharedMemory>
 
 #if defined(Q_OS_MACOS)
 #include <Carbon/Carbon.h>
 #include <cstdlib>
+#endif
+
+#if defined(Q_OS_UNIX) && defined(QT_DEBUG)
+#include <QLoggingCategory>
 #endif
 
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
@@ -43,12 +47,9 @@ const static auto kHeader = QStringLiteral("%1: %2\n").arg(kAppName, kDisplayVer
 
 int main(int argc, char *argv[])
 {
-  // Do not show ICC messages
 #if defined(Q_OS_UNIX) && defined(QT_DEBUG)
   // Fixes Fedora bug where qDebug() messages aren't printed.
   QLoggingCategory::setFilterRules(QStringLiteral("*.debug=true\nqt.*=false"));
-#else
-  QLoggingCategory::setFilterRules(QStringLiteral("qt.gui.icc=false"));
 #endif
 
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
@@ -71,12 +72,14 @@ int main(int argc, char *argv[])
   auto helpOption = QCommandLineOption({"h", "help"}, "Display Help on the command line");
   auto versionOption = QCommandLineOption({"v", "version"}, "Display version information");
   auto resetOption = QCommandLineOption("reset", "Reset all settings");
+  auto backgroundOption = QCommandLineOption(autostart::kBackgroundOption, "Start hidden and connect");
 
   QCommandLineParser parser;
   parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
   parser.addOption(helpOption);
   parser.addOption(versionOption);
   parser.addOption(resetOption);
+  parser.addOption(backgroundOption);
   parser.parse(QCoreApplication::arguments());
 
   if (!parser.errorText().isEmpty()) {
@@ -150,8 +153,12 @@ int main(int argc, char *argv[])
     diagnostic::clearSettings(false);
   }
 
+  if (parser.isSet(backgroundOption)) {
+    autostart::waitForTray();
+  }
+
   MainWindow mainWindow;
-  mainWindow.open();
+  mainWindow.open(parser.isSet(backgroundOption));
 
   return QApplication::exec();
 }
