@@ -6,6 +6,7 @@
 
 #include "AutostartTests.h"
 
+#include "common/PlatformInfo.h"
 #include "gui/Autostart.h"
 
 #include <QFile>
@@ -20,11 +21,17 @@ void failed()
   QFAIL("the state was not changed");
 }
 
+// a flatpak asks the desktop, which there is none of where packages are built
+bool canBeTested()
+{
+  return autostart::isSupported() && !deskflow::platform::isFlatpak();
+}
+
 } // namespace
 
 void AutostartTests::initTestCase()
 {
-  if (!autostart::isSupported()) {
+  if (!canBeTested()) {
     QSKIP("not supported here");
   }
   qputenv("XDG_CONFIG_HOME", m_config.path().toUtf8());
@@ -34,7 +41,7 @@ void AutostartTests::initTestCase()
 void AutostartTests::cleanupTestCase()
 {
   // on windows this is the registry of whoever runs the tests
-  if (autostart::isSupported()) {
+  if (canBeTested()) {
     autostart::setEnabled(m_wasEnabled, failed);
   }
 }

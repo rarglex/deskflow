@@ -30,6 +30,14 @@ public:
   //! A message to \p name and its answer took \p ms
   void addLatency(const QString &name, int ms);
 
+  const QStringList &connected() const
+  {
+    return m_connected;
+  }
+
+  //! In milliseconds, or -1 if not known
+  int latency(const QString &name) const;
+
   //! Forget everything, without telling the user
   void reset();
 

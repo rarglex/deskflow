@@ -28,6 +28,7 @@
 #endif
 
 class QAction;
+class QLabel;
 class QMenu;
 class QLocalServer;
 
@@ -79,7 +80,7 @@ public:
 
 protected:
   void changeEvent(QEvent *e) override;
-  bool eventFilter(QObject *obj, QEvent *event) override;
+  void showEvent(QShowEvent *event) override;
 
 private:
   /**
@@ -118,6 +119,17 @@ private:
   std::unique_ptr<Ui::MainWindow> ui;
 
   void createMenuBar();
+  void createWindowMenu();
+  void applyStyle();
+  //! Shows the state of the connection in the window
+  void updateCard();
+  //! Makes the window as large as what it shows, unless the log is in it
+  void fitToContents();
+  bool isLogInWindow() const;
+  void showFileTransfer(const QString &text, int percent);
+  void hideFileTransfer();
+  void changeRemoteHost();
+  QString remoteHost() const;
   void setupTrayIcon();
   void applyConfig();
   void setTrayIcon();
@@ -141,8 +153,7 @@ private:
   void showFirstConnectedMessage();
   void updateStatus();
   void showAndActivate();
-  void showHostNameEditor();
-  void setHostName();
+  void changeHostName();
   void daemonIpcClientConnectionFailed();
   void toggleCanRunCore(bool enableButtons);
   void remoteHostChanged(const QString &newRemoteHost);
@@ -192,8 +203,10 @@ private:
 
   LogDock *m_logDock;
   StatusBar *m_statusBar = nullptr;
+  QLabel *m_lblIpAddresses = nullptr;
 
   // Window Menu
+  QMenu *m_menuWindow = nullptr;
   QMenu *m_menuFile = nullptr;
   QMenu *m_menuEdit = nullptr;
   QMenu *m_menuView = nullptr;
@@ -212,6 +225,12 @@ private:
   QAction *m_actionShowHelp = nullptr;
   QAction *m_actionCancelFileTransfer = nullptr;
   QAction *m_actionStatus = nullptr;
+  QAction *m_actionFingerprint = nullptr;
+  QAction *m_actionChangeName = nullptr;
+  QAction *m_actionExportConfig = nullptr;
+  QAction *m_actionConfigureClient = nullptr;
+  QAction *m_actionServerMode = nullptr;
+  QAction *m_actionClientMode = nullptr;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;

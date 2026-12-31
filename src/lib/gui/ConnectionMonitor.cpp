@@ -78,14 +78,22 @@ void ConnectionMonitor::reset()
   m_connected.clear();
 }
 
+int ConnectionMonitor::latency(const QString &name) const
+{
+  const auto samples = m_latencies.value(name);
+  if (samples.isEmpty()) {
+    return -1;
+  }
+  return std::accumulate(samples.begin(), samples.end(), 0) / static_cast<int>(samples.size());
+}
+
 void ConnectionMonitor::updateLabels()
 {
   QStringList labels;
   for (const auto &name : std::as_const(m_connected)) {
-    if (const auto samples = m_latencies.value(name); samples.isEmpty()) {
+    if (const auto average = latency(name); average < 0) {
       labels.append(name);
     } else {
-      const auto average = std::accumulate(samples.begin(), samples.end(), 0) / samples.size();
       //: %1 is the name of a computer, %2 is how long a message takes to go there and back in milliseconds
       labels.append(tr("%1 (%2 ms)").arg(name, QString::number(average)));
     }

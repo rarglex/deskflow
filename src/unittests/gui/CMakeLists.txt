@@ -19,6 +19,13 @@ create_test(
 )
 
 create_test(
+  NAME ComputersViewTests
+  DEPENDS gui
+  SOURCE ComputersViewTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME ConnectionMonitorTests
   DEPENDS gui
   SOURCE ConnectionMonitorTests.cpp

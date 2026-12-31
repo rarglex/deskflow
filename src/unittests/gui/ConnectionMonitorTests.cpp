@@ -69,6 +69,9 @@ void ConnectionMonitorTests::latency_isAveraged()
   monitor.addLatency("one", 10);
   monitor.addLatency("one", 20);
   QCOMPARE(labels.last().first().toStringList(), QStringList({"one (15 ms)", "two"}));
+  QCOMPARE(monitor.latency("one"), 15);
+  QCOMPARE(monitor.latency("two"), -1);
+  QCOMPARE(monitor.connected(), QStringList({"one", "two"}));
   for (int i = 0; i < 5; ++i) {
     monitor.addLatency("one", 40);
   }

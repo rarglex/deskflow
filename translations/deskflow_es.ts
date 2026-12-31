@@ -182,6 +182,16 @@ p, li { white-space: pre-wrap; }
     </message>
 </context>
 <context>
+    <name>ComputersView</name>
+    <message numerus="yes">
+        <source>%n more</source>
+        <translation>
+            <numerusform>%n más</numerusform>
+            <numerusform>%n más</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ComputerSettingsDialog</name>
     <message>
         <source>Computer settings</source>
@@ -489,6 +499,112 @@ Do you want to connect to the server?
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Welcome</source>
+        <translation>Bienvenido</translation>
+    </message>
+    <message>
+        <source>Not connected</source>
+        <translation>Sin conexión</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Conectado</translation>
+    </message>
+    <message>
+        <source>%1 ms</source>
+        <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>Other computer</source>
+        <translation>Otra computadora</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Esta computadora</translation>
+    </message>
+    <message>
+        <source>Sharing the keyboard and mouse with %1</source>
+        <translation>Compartiendo el teclado y el ratón con %1</translation>
+    </message>
+    <message>
+        <source>Using the keyboard and mouse of %1</source>
+        <translation>Usando el teclado y el ratón de %1</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Detenido</translation>
+    </message>
+    <message>
+        <source>Enter the address of the computer whose keyboard and mouse you want to use</source>
+        <translation>Escribe la dirección de la computadora cuyo teclado y ratón quieres usar</translation>
+    </message>
+    <message>
+        <source>The keyboard and mouse stay on this computer</source>
+        <translation>El teclado y el ratón se quedan en esta computadora</translation>
+    </message>
+    <message>
+        <source>Stopping</source>
+        <translation>Deteniendo</translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation>Iniciando</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>Esperando</translation>
+    </message>
+    <message>
+        <source>Connecting</source>
+        <translation>Conectando</translation>
+    </message>
+    <message>
+        <source>Change this computer&apos;s &amp;name...</source>
+        <translation>Cambiar el &amp;nombre de esta computadora...</translation>
+    </message>
+    <message>
+        <source>&amp;Export server configuration...</source>
+        <translation>&amp;Exportar la configuración del servidor...</translation>
+    </message>
+    <message>
+        <source>Use &amp;this computer&apos;s keyboard and mouse</source>
+        <translation>Usar el teclado y el ratón de es&amp;ta computadora</translation>
+    </message>
+    <message>
+        <source>Use an&amp;other computer&apos;s keyboard and mouse</source>
+        <translation>Usar el teclado y el ratón de &amp;otra computadora</translation>
+    </message>
+    <message>
+        <source>Change this computer&apos;s name</source>
+        <translation>Cambiar el nombre de esta computadora</translation>
+    </message>
+    <message>
+        <source>Change address</source>
+        <translation>Cambiar dirección</translation>
+    </message>
+    <message>
+        <source>Hostname or IP address of the server computer.
+May contain a comma separated list.</source>
+        <translation>Nombre o dirección IP de la computadora servidor.
+Puede ser una lista separada por comas.</translation>
+    </message>
+    <message>
+        <source>Menu</source>
+        <translation>Menú</translation>
+    </message>
+    <message>
+        <source>&amp;Arrange computers</source>
+        <translation>&amp;Ordenar equipos</translation>
+    </message>
+    <message>
+        <source>Change &amp;address</source>
+        <translation>Cambiar &amp;dirección</translation>
+    </message>
+    <message>
+        <source>&amp;Cancel copy</source>
+        <translation>&amp;Cancelar copia</translation>
+    </message>
     <message>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Name can&apos;t have have spaces or special characters&lt;/p&gt;&lt;p&gt;Use Enter to save the name change.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation type="unfinished">&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;El nombre no puede tener espacios ni caracteres especiales&lt;/p&gt;&lt;p&gt;Use Enter para guardar el cambio de nombre.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
@@ -1348,6 +1464,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
 </context>
 <context>
     <name>StatusBar</name>
+    <message>
+        <source>Encrypted</source>
+        <translation>Cifrado</translation>
+    </message>
+    <message>
+        <source>Not encrypted</source>
+        <translation>Sin cifrar</translation>
+    </message>
     <message>
         <source>%1 is not running</source>
         <translation type="unfinished">%1 no se está ejecutando</translation>

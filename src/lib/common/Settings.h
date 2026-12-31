@@ -353,6 +353,7 @@ private:
   inline static const QStringList m_defaultFalseValues = {
       Gui::Autohide
     , Gui::AutoStartCore
+    , Gui::LogExpanded
     , Gui::ShownFirstConnectedMessage
     , Gui::ShownServerFirstStartMessage
     , Gui::ShowVersionInTitle
@@ -385,7 +386,6 @@ private:
     , Gui::CloseToTray
     , Gui::ConnectionNotices
     , Gui::CloseReminder
-    , Gui::LogExpanded
     , Gui::SymbolicTrayIcon
     , Security::TlsEnabled
     , Security::CheckPeers

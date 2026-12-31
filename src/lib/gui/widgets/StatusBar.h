@@ -12,11 +12,11 @@
 
 class QPushButton;
 class QLabel;
-class QProgressBar;
 
 using ProcessState = deskflow::core::ProcessState;
 using ConnectionState = deskflow::core::ConnectionState;
 
+//! Knows the status as text, and shows how safe the connection is
 class StatusBar : public QStatusBar
 {
   Q_OBJECT
@@ -31,18 +31,11 @@ public:
   void updateSecurityInfo(bool encrypted);
   void setSecurityIcon(bool encrypted);
   void setSecurityLevel(const QString &securityLevel);
-  void setBtnFingerprintVisible(bool visible);
   void updateFound(const QString &version);
-
-  //! Shown instead of the status until hideFileTransfer()
-  void showFileTransfer(const QString &text, int percent);
-  void hideFileTransfer();
 
 Q_SIGNALS:
   void statusTextChanged(const QString &text);
-  void requestShowMyFingerprints();
   void requestUpdateVersion();
-  void requestCancelFileTransfer();
 
 protected:
   void changeEvent(QEvent *e) override;
@@ -51,12 +44,10 @@ private:
   void updateText();
   void updateTimerLabel();
   void setStatusText(const QString &text);
-  QPushButton *m_btnFingerprint = nullptr;
   QLabel *m_lblSecurityIcon = nullptr;
-  QLabel *m_lblStatus = nullptr;
-  QProgressBar *m_fileTransferProgress = nullptr;
-  QPushButton *m_btnCancelFileTransfer = nullptr;
+  QLabel *m_lblSecurity = nullptr;
   QPushButton *m_btnUpdate = nullptr;
+  QString m_statusText;
   bool m_encrypted = false;
   QString m_securityLevel;
   int m_connectionInterval = -1;
