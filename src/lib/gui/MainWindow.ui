@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>460</width>
-    <height>440</height>
+    <width>480</width>
+    <height>320</height>
    </rect>
   </property>
   <widget class="QWidget" name="topLevelWidget">
@@ -16,13 +16,13 @@
      <number>0</number>
     </property>
     <property name="leftMargin">
-     <number>28</number>
+     <number>20</number>
     </property>
     <property name="topMargin">
      <number>12</number>
     </property>
     <property name="rightMargin">
-     <number>28</number>
+     <number>20</number>
     </property>
     <property name="bottomMargin">
      <number>20</number>
@@ -47,13 +47,13 @@
      <widget class="QWidget" name="card" native="true">
       <property name="minimumSize">
        <size>
-        <width>404</width>
+        <width>440</width>
         <height>0</height>
        </size>
       </property>
       <property name="maximumSize">
        <size>
-        <width>404</width>
+        <width>440</width>
         <height>16777215</height>
        </size>
       </property>
@@ -150,7 +150,7 @@
          <property name="sizeHint" stdset="0">
           <size>
            <width>20</width>
-           <height>24</height>
+           <height>6</height>
           </size>
          </property>
         </spacer>
@@ -170,7 +170,7 @@
          <property name="minimumSize">
           <size>
            <width>0</width>
-           <height>40</height>
+           <height>38</height>
           </size>
          </property>
          <property name="alignment">
@@ -220,9 +220,15 @@
        </item>
        <item>
         <widget class="QWidget" name="fileTransfer" native="true">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>38</height>
+          </size>
+         </property>
          <layout class="QVBoxLayout" name="fileTransferLayout">
           <property name="spacing">
-           <number>8</number>
+           <number>6</number>
           </property>
           <property name="leftMargin">
            <number>0</number>
@@ -234,7 +240,7 @@
            <number>0</number>
           </property>
           <property name="bottomMargin">
-           <number>0</number>
+           <number>8</number>
           </property>
           <item>
            <layout class="QHBoxLayout" name="fileTransferTextLayout">
@@ -295,7 +301,7 @@
          <property name="sizeHint" stdset="0">
           <size>
            <width>20</width>
-           <height>16</height>
+           <height>0</height>
           </size>
          </property>
         </spacer>

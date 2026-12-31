@@ -1465,6 +1465,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
 <context>
     <name>StatusBar</name>
     <message>
+        <source>Show log</source>
+        <translation>Mostrar registro</translation>
+    </message>
+    <message>
+        <source>Hide log</source>
+        <translation>Ocultar registro</translation>
+    </message>
+    <message>
         <source>Encrypted</source>
         <translation>Cifrado</translation>
     </message>

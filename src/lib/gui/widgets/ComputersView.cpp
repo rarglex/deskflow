@@ -14,12 +14,15 @@
 
 namespace {
 
-constexpr int kScreenHeight = 82;
-constexpr int kMaxScreenWidth = 132;
-constexpr int kStandHeight = 14;
-constexpr int kGap = 36;
-constexpr int kTextGap = 8;
-constexpr double kRadius = 8;
+constexpr int kScreenHeight = 52;
+constexpr int kScreenWidth = 84;
+constexpr int kStandHeight = 11;
+constexpr int kStandWidth = 24;
+// the space gets smaller when there are many computers, not the computers
+constexpr int kMinGap = 16;
+constexpr int kMaxGap = 44;
+constexpr int kTextGap = 6;
+constexpr double kRadius = 6;
 
 } // namespace
 
@@ -60,7 +63,10 @@ void ComputersView::setAccent(const QColor &accent)
 
 QSize ComputersView::sizeHint() const
 {
-  return {kMaxScreenWidth * 2 + kGap * 2, kScreenHeight + kStandHeight + kTextGap + fontMetrics().height() * 2 + 6};
+  return {
+      (kScreenWidth + kMinGap) * (kMaxPeers + 1),
+      kScreenHeight + kStandHeight + kTextGap + fontMetrics().height() * 2 + 6
+  };
 }
 
 void ComputersView::updateDescription()
@@ -97,8 +103,8 @@ void ComputersView::paintEvent(QPaintEvent *)
   }
 
   const auto count = static_cast<int>(items.size());
-  const auto screenWidth = std::min(kMaxScreenWidth, (width() - kGap * (count - 1)) / count);
-  const auto totalWidth = screenWidth * count + kGap * (count - 1);
+  const auto gap = std::clamp(width() / count - kScreenWidth, kMinGap, kMaxGap);
+  const auto totalWidth = kScreenWidth * count + gap * (count - 1);
 
   const auto text = palette().color(QPalette::WindowText);
   const auto back = palette().color(QPalette::Base);
@@ -112,7 +118,7 @@ void ComputersView::paintEvent(QPaintEvent *)
   nameFont.setWeight(QFont::DemiBold);
 
   double x = (width() - totalWidth) / 2.0;
-  for (int i = 0; i < count; ++i, x += screenWidth + kGap) {
+  for (int i = 0; i < count; ++i, x += kScreenWidth + gap) {
     const auto &[peer, local] = items.at(i);
     const auto color = peer.connected ? m_accent : off;
 
@@ -120,8 +126,8 @@ void ComputersView::paintEvent(QPaintEvent *)
     if (i + 1 < count) {
       const bool connected = items.at(i < localIndex ? i : i + 1).peer.connected;
       painter.setPen(QPen(connected ? m_accent : off, 2, connected ? Qt::SolidLine : Qt::DashLine, Qt::FlatCap));
-      const QPointF start(x + screenWidth, kScreenHeight / 2.0);
-      painter.drawLine(start, start + QPointF(kGap, 0));
+      const QPointF start(x + kScreenWidth, kScreenHeight / 2.0);
+      painter.drawLine(start, start + QPointF(gap, 0));
     }
 
     QColor fill = Qt::transparent;
@@ -130,17 +136,18 @@ void ComputersView::paintEvent(QPaintEvent *)
     }
     painter.setPen(QPen(color, 2));
     painter.setBrush(fill);
-    painter.drawRoundedRect(QRectF(x + 1, 1, screenWidth - 2, kScreenHeight - 2), kRadius, kRadius);
+    painter.drawRoundedRect(QRectF(x + 1, 1, kScreenWidth - 2, kScreenHeight - 2), kRadius, kRadius);
 
-    const auto middle = x + screenWidth / 2.0;
+    const auto middle = x + kScreenWidth / 2.0;
     painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
     painter.drawLine(QPointF(middle, kScreenHeight), QPointF(middle, kScreenHeight + kStandHeight - 2));
     painter.drawLine(
-        QPointF(middle - 16, kScreenHeight + kStandHeight - 1), QPointF(middle + 16, kScreenHeight + kStandHeight - 1)
+        QPointF(middle - kStandWidth / 2.0, kScreenHeight + kStandHeight - 1),
+        QPointF(middle + kStandWidth / 2.0, kScreenHeight + kStandHeight - 1)
     );
 
     // a name may use the space between the computers, but not all of it
-    const auto textWidth = std::min(screenWidth + kGap - 8.0, 2 * std::min(middle, width() - middle));
+    const auto textWidth = std::min(kScreenWidth + gap - 4.0, 2 * std::min(middle, width() - middle));
     QRectF line(middle - textWidth / 2.0, kScreenHeight + kStandHeight + kTextGap, textWidth, 0);
     const auto drawLine = [&painter, &line](const QFont &font, const QColor &pen, const QString &value) {
       const QFontMetrics metrics(font, painter.device());
@@ -150,9 +157,16 @@ void ComputersView::paintEvent(QPaintEvent *)
       painter.drawText(
           line, Qt::AlignCenter, metrics.elidedText(value, Qt::ElideRight, static_cast<int>(line.width()))
       );
-      line.translate(0, metrics.height() + 2);
     };
-    drawLine(nameFont, text, peer.name);
+    // a name that almost fits gets a bit smaller, a longer one is cut
+    auto fittingFont = nameFont;
+    if (const auto needed = QFontMetricsF(nameFont, painter.device()).horizontalAdvance(peer.name);
+        needed > textWidth) {
+      fittingFont.setPixelSize(static_cast<int>(QFontInfo(nameFont).pixelSize() * std::max(0.85, textWidth / needed)));
+    }
+    drawLine(fittingFont, text, peer.name);
+    // the same for all, or the second lines would not be level
+    line.translate(0, QFontMetrics(nameFont, painter.device()).height() + 2);
     drawLine(font(), muted, peer.detail);
   }
 }

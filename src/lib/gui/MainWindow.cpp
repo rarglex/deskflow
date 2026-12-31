@@ -249,14 +249,10 @@ void MainWindow::restoreWindow()
   const auto windowGeometry = Settings::value(Settings::Gui::WindowGeometry).toRect();
   const auto totalGeometry = QGuiApplication::primaryScreen()->availableGeometry();
 
-  // without the log the window is as large as what it shows, whatever its size was
+  // the log is closed at first, so the window is as large as what it shows, whatever its size was
   fitToContents();
-  if (windowGeometry.isValid()) {
-    if (isLogInWindow())
-      resize(windowGeometry.size());
+  if (windowGeometry.isValid())
     move(windowGeometry.topLeft());
-  }
-  m_expandedSize = size();
 
   if (!totalGeometry.contains(geometry())) {
     QRect screenGeometry = QGuiApplication::primaryScreen()->geometry();
@@ -266,7 +262,7 @@ void MainWindow::restoreWindow()
 
 bool MainWindow::isLogInWindow() const
 {
-  return Settings::value(Settings::Gui::LogExpanded).toBool() && !m_logDock->isFloating();
+  return m_logVisible && !m_logDock->isFloating();
 }
 
 void MainWindow::fitToContents()
@@ -274,11 +270,34 @@ void MainWindow::fitToContents()
   // a fixed size would be the answer to how large it has to be
   setMinimumSize(0, 0);
   setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
-  ui->topLevelWidget->layout()->activate();
-  if (isLogInWindow())
+  auto *card = ui->topLevelWidget;
+  card->setMinimumHeight(0);
+  card->setMaximumHeight(QWIDGETSIZE_MAX);
+  card->layout()->activate();
+  if (isLogInWindow()) {
+    // the log gets all of the height that is left
+    card->setFixedHeight(card->sizeHint().height());
     return;
+  }
+  setWindowState(windowState() & ~Qt::WindowMaximized);
   adjustSize();
   setFixedSize(size());
+}
+
+void MainWindow::growForLog()
+{
+  if (!isLogInWindow())
+    return;
+  const auto available = screen()->availableGeometry();
+  const auto frameHeight = frameGeometry().height() - height();
+  const auto separator = style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, this);
+  const auto wanted = ui->topLevelWidget->height() + separator + m_logHeight + m_statusBar->height();
+  resize(width(), std::min(wanted, available.height() - frameHeight));
+
+  // the window grows down, unless the screen ends there
+  const auto bottom = y() + height() + frameHeight;
+  if (bottom > available.bottom())
+    move(x(), std::max(available.top(), y() - (bottom - available.bottom())));
 }
 
 void MainWindow::showEvent(QShowEvent *event)
@@ -300,14 +319,7 @@ void MainWindow::setupControls()
     Settings::setValue(Settings::Core::LastVersion, kVersion);
   }
 
-  if (!Settings::value(Settings::Gui::LogExpanded).toBool()) {
-    m_logDock->hide();
-  }
-
-  // keeps its place, so that the window does not jump with each copy
-  auto policy = ui->fileTransfer->sizePolicy();
-  policy.setRetainSizeWhenHidden(true);
-  ui->fileTransfer->setSizePolicy(policy);
+  m_logDock->hide();
   hideFileTransfer();
 
   const auto coreMode = Settings::value(Settings::Core::CoreMode).value<Settings::CoreMode>();
@@ -320,7 +332,7 @@ void MainWindow::setupControls()
   }
 
   m_lblIpAddresses->setObjectName(QStringLiteral("lblIpAddresses"));
-  m_statusBar->addPermanentWidget(m_lblIpAddresses);
+  m_statusBar->addInformation(m_lblIpAddresses);
   setStatusBar(m_statusBar);
   applyStyle();
 }
@@ -414,6 +426,7 @@ void MainWindow::connectSlots()
 
   connect(m_logDock->toggleViewAction(), &QAction::toggled, this, &MainWindow::toggleLogVisible);
 
+  connect(m_statusBar, &StatusBar::requestToggleLog, m_logDock->toggleViewAction(), &QAction::trigger);
   connect(m_statusBar, &StatusBar::requestUpdateVersion, this, &MainWindow::openGetNewVersionUrl);
   connect(&m_versionChecker, &VersionChecker::updateFound, m_statusBar, &StatusBar::updateFound);
 
@@ -432,15 +445,15 @@ void MainWindow::toggleLogVisible(bool visible)
   }
 
   if (!visible && !m_logDock->isFloating())
-    m_expandedSize = size();
+    m_logHeight = m_logDock->height();
 
-  Settings::setValue(Settings::Gui::LogExpanded, visible);
+  m_logVisible = visible;
+  m_statusBar->setLogVisible(visible);
   if (!visible)
     m_logDock->hide();
   fitToContents();
-  if (isLogInWindow()) {
-    QTimer::singleShot(15, this, [this] { resize(m_expandedSize); });
-  }
+  if (isLogInWindow())
+    QTimer::singleShot(15, this, &MainWindow::growForLog);
   Settings::setValue(Settings::Gui::WindowGeometry, geometry());
 }
 
@@ -935,6 +948,8 @@ void MainWindow::showFileTransfer(const QString &text, int percent)
   ui->lblFileTransfer->setText(text);
   ui->lblFileTransferPercent->setText(QStringLiteral("%1%").arg(percent));
   ui->fileTransferProgress->setValue(percent);
+  // takes the place of the text, never next to it, or the window would jump with each copy
+  ui->lblDetail->setVisible(false);
   ui->fileTransfer->setVisible(true);
   updateCard();
 }
@@ -942,6 +957,7 @@ void MainWindow::showFileTransfer(const QString &text, int percent)
 void MainWindow::hideFileTransfer()
 {
   ui->fileTransfer->setVisible(false);
+  ui->lblDetail->setVisible(true);
   updateCard();
 }
 

@@ -32,10 +32,14 @@ public:
   void setSecurityIcon(bool encrypted);
   void setSecurityLevel(const QString &securityLevel);
   void updateFound(const QString &version);
+  void setLogVisible(bool visible);
+  //! Adds a widget before the button of the log, which stays the last one
+  void addInformation(QWidget *widget);
 
 Q_SIGNALS:
   void statusTextChanged(const QString &text);
   void requestUpdateVersion();
+  void requestToggleLog();
 
 protected:
   void changeEvent(QEvent *e) override;
@@ -47,8 +51,10 @@ private:
   QLabel *m_lblSecurityIcon = nullptr;
   QLabel *m_lblSecurity = nullptr;
   QPushButton *m_btnUpdate = nullptr;
+  QPushButton *m_btnLog = nullptr;
   QString m_statusText;
   bool m_encrypted = false;
+  bool m_logVisible = false;
   QString m_securityLevel;
   int m_connectionInterval = -1;
   QTimer *m_retryTimer = nullptr;

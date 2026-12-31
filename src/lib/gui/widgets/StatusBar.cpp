@@ -18,13 +18,14 @@ StatusBar::StatusBar(QWidget *parent)
       m_lblSecurityIcon{new QLabel(this)},
       m_lblSecurity{new QLabel(this)},
       m_btnUpdate{new QPushButton(this)},
+      m_btnLog{new QPushButton(this)},
       m_retryTimer{new QTimer(this)}
 {
   const auto iconSize = QSize(fontMetrics().height(), fontMetrics().height());
 
   setObjectName(QStringLiteral("statusBar"));
   setSizeGripEnabled(false);
-  setContentsMargins(26, 6, 26, 6);
+  setContentsMargins(18, 4, 18, 4);
 
   m_lblSecurityIcon->setVisible(false);
   m_lblSecurityIcon->setFixedSize(iconSize);
@@ -44,6 +45,10 @@ StatusBar::StatusBar(QWidget *parent)
   m_btnUpdate->setIconSize(iconSize);
   addPermanentWidget(m_btnUpdate);
   connect(m_btnUpdate, &QPushButton::clicked, this, &StatusBar::requestUpdateVersion);
+
+  m_btnLog->setObjectName(QStringLiteral("btnLog"));
+  addPermanentWidget(m_btnLog);
+  connect(m_btnLog, &QPushButton::clicked, this, &StatusBar::requestToggleLog);
 
   m_retryTimer->setInterval(1000);
   m_retryTimer->setSingleShot(false);
@@ -178,7 +183,22 @@ void StatusBar::changeEvent(QEvent *e)
 void StatusBar::updateText()
 {
   m_btnUpdate->setText(tr("Update available"));
+  setLogVisible(m_logVisible);
   setSecurityLevel(m_securityLevel);
+}
+
+void StatusBar::addInformation(QWidget *widget)
+{
+  removeWidget(m_btnLog);
+  addPermanentWidget(widget);
+  addPermanentWidget(m_btnLog);
+  m_btnLog->show();
+}
+
+void StatusBar::setLogVisible(bool visible)
+{
+  m_logVisible = visible;
+  m_btnLog->setText(visible ? tr("Hide log") : tr("Show log"));
 }
 
 void StatusBar::updateTimerLabel()

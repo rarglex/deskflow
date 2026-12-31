@@ -126,6 +126,8 @@ private:
   //! Makes the window as large as what it shows, unless the log is in it
   void fitToContents();
   bool isLogInWindow() const;
+  //! Makes room for the log below what the window shows
+  void growForLog();
   void showFileTransfer(const QString &text, int percent);
   void hideFileTransfer();
   void changeRemoteHost();
@@ -194,7 +196,8 @@ private:
   QSet<QString> m_ignoredClients;
   bool m_newClientPromptShowing = false;
   bool m_serverConfigDialogVisible = false;
-  QSize m_expandedSize = QSize();
+  bool m_logVisible = false;
+  int m_logHeight = 300;
   QStringList m_checkedClients;
   QStringList m_checkedServers;
   QSystemTrayIcon *m_trayIcon = nullptr;

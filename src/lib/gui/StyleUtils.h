@@ -98,6 +98,11 @@ inline QString mainWindowStyle()
     #btnMenu::menu-indicator { image: none; }
     #btnMenu:hover, #btnMenu:open { background: %4; }
     #btnMenu:focus { border-color: %5; }
+    #btnLog {
+      color: %2; background: transparent; border: 1px solid %4; border-radius: 6px; padding: 3px 10px;
+    }
+    #btnLog:hover { background: %4; }
+    #btnLog:focus { border-color: %5; }
     #btnConfigureServer, #btnChangeAddress, #btnCancelFileTransfer, #btnToggleCore {
       background: %6; color: %2; border: 1px solid %4; border-radius: 8px;
       padding: 0 12px; font-size: 14px; font-weight: 600;
